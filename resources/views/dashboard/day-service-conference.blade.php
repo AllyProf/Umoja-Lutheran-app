@@ -167,16 +167,8 @@
                                                 <span class="input-group-text" id="currency_symbol">TSh</span>
                                             </div>
                                             <input class="form-control" type="number" step="0.01" id="amount" name="amount"
-                                                value="{{ number_format($conferenceService->price_tanzanian, 0, '.', '') }}"
-                                                min="0" required>
+                                                placeholder="Enter amount" min="0" required>
                                         </div>
-                                        <small class="form-text text-info">
-                                            <i class="fa fa-info-circle"></i> Recommended:
-                                            <span
-                                                id="recommended_amount_tzs">{{ number_format($conferenceService->price_tanzanian, 0) }}
-                                                TSh</span>
-                                            ({{ str_replace('_', ' ', $conferenceService->pricing_type) }})
-                                        </small>
                                     </div>
                                 </div>
                                 <div class="col-md-6">
@@ -202,8 +194,7 @@
                                             </div>
                                             <input class="form-control" type="number" step="0.01" id="amount_paid"
                                                 name="amount_paid"
-                                                value="{{ number_format($conferenceService->price_tanzanian, 0, '.', '') }}" min="0"
-                                                required>
+                                                placeholder="Enter amount paid" min="0">
                                 </div>
                             </div>
 
@@ -338,24 +329,6 @@
                 calculateDuration();
             }
 
-            if (pricingType === 'per_person' || pricingType === 'per_hour') {
-                calculatedAmount = priceTanzanian * units * diffDays;
-            } else {
-                calculatedAmount = priceTanzanian * diffDays;
-            }
-
-            amountInput.value = calculatedAmount.toFixed(2);
-
-            // Update Recommended Amount text
-            document.getElementById('recommended_amount_tzs').innerText =
-                new Intl.NumberFormat().format(Math.round(calculatedAmount)) + ' TSh' + (diffDays > 1 ? ' (' + diffDays + ' Days)' : '');
-
-            const isPaid = document.getElementById('status_paid').checked;
-            if (isPaid) {
-                amountPaidInput.value = calculatedAmount.toFixed(2);
-            } else {
-                amountPaidInput.value = "0.00";
-            }
         }
 
         // Expose globally for HTML onclick attributes

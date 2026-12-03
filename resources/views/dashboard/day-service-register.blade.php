@@ -190,7 +190,7 @@
                 </div>
                 <input class="form-control" type="number" id="amount" name="amount" step="0.01" min="0" placeholder="0.00" required>
               </div>
-              <small class="form-text text-muted" id="currency_hint">Enter amount in TSh</small>
+              <small class="form-text text-muted" id="currency_hint">Enter the amount in TSh.</small>
             </div>
           </div>
         </div>
@@ -348,10 +348,6 @@ $(document).ready(function() {
       
       // Update number_of_people hidden field
       document.getElementById('number_of_people').value = adultQuantity + childQuantity;
-      
-      // Update amount
-      document.getElementById('amount').value = calculatedAmount.toFixed(2);
-      
     } else if (isPackageService) {
       // Show package items section
       adultChildGroup.style.display = 'none';
@@ -376,10 +372,6 @@ $(document).ready(function() {
       
       // Update number_of_people hidden field
       document.getElementById('number_of_people').value = numPeople;
-      
-      // Update amount
-      document.getElementById('amount').value = calculatedAmount.toFixed(2);
-      
     } else {
       // Show single quantity field
       adultChildGroup.style.display = 'none';
@@ -402,9 +394,6 @@ $(document).ready(function() {
       
       // Update number_of_people hidden field
       document.getElementById('number_of_people').value = numPeople;
-      
-      // Update amount
-      document.getElementById('amount').value = calculatedAmount.toFixed(2);
     }
   }
   

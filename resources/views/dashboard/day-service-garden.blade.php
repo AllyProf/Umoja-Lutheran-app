@@ -97,15 +97,8 @@
                                             <span class="input-group-text" id="currency_symbol">TSh</span>
                                         </div>
                                         <input class="form-control" type="number" step="0.01" id="amount" name="amount"
-                                            value="{{ number_format($gardenService->price_tanzanian, 0, '.', '') }}" min="0"
-                                            required>
+                                            placeholder="Enter amount" min="0" required>
                                     </div>
-                                    <small class="form-text text-info">
-                                        <i class="fa fa-info-circle"></i> Recommended:
-                                        <span
-                                            id="recommended_amount_tzs">{{ number_format($gardenService->price_tanzanian, 0) }}
-                                            TSh</span>
-                                    </small>
                                 </div>
                             </div>
                             <div class="col-md-6">
@@ -130,8 +123,7 @@
                                     <span class="input-group-text" id="paid_currency_symbol">TSh</span>
                                 </div>
                                 <input class="form-control" type="number" step="0.01" id="amount_paid" name="amount_paid"
-                                    value="{{ number_format($gardenService->price_tanzanian, 0, '.', '') }}" min="0"
-                                    required>
+                                    placeholder="Enter amount paid" min="0">
                             </div>
                         </div>
 
@@ -173,24 +165,8 @@
             const pricingType = '{{ $gardenService->pricing_type }}';
 
             function calculateAmount() {
-                const numPeople = parseInt(numberPeopleInput.value) || 1;
-                let calculatedAmount = 0;
-
-                if (pricingType === 'per_person') {
-                    calculatedAmount = priceTanzanian * numPeople;
-                } else {
-                    calculatedAmount = priceTanzanian;
-                }
-
-                amountInput.value = calculatedAmount.toFixed(2);
-                amountPaidInput.value = calculatedAmount.toFixed(2);
             }
-
-            numberPeopleInput.addEventListener('input', calculateAmount);
-
-            amountInput.addEventListener('input', function () {
-                amountPaidInput.value = amountInput.value;
-            });
+            window.calculateAmount = calculateAmount;
 
             form.addEventListener('submit', function (e) {
                 e.preventDefault();

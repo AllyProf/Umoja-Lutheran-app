@@ -865,10 +865,16 @@ class BookingController extends Controller
                 if (!$booking->checked_out_at) {
                     $updateData['checked_out_at'] = now();
                 }
+                $autoCleanRoomAfterUpdate = true;
             }
         }
 
         $booking->update($updateData);
+
+        // Guest was checked in and is now completed → room ready for next guest
+        if (!empty($autoCleanRoomAfterUpdate) && $booking->room) {
+            $booking->room->markReadyAfterCheckout((int) $booking->id, 'Auto-cleaned when booking completed');
+        }
 
         // Mark booking notification as read when booking is confirmed or completed (action taken)
         if (in_array($request->status, ['confirmed', 'completed', 'cancelled'])) {
@@ -1082,44 +1088,9 @@ class BookingController extends Controller
             // Ensure payment status is paid
             $updateData['payment_status'] = 'paid';
 
-            // Update room status to needs cleaning
+            // Auto-clean: room is ready for the next guest immediately after check-out
             if ($booking->room) {
-                $booking->room->update(['status' => 'to_be_cleaned']);
-
-                // Create cleaning log entry
-                \App\Models\RoomCleaningLog::create([
-                    'room_id' => $booking->room->id,
-                    'status' => 'needs_cleaning',
-                ]);
-
-                // Send email notification to housekeeper
-                $housekeepers = \App\Models\Staff::where('role', 'housekeeper')
-                    ->where('is_active', true)
-                    ->get();
-
-                foreach ($housekeepers as $housekeeper) {
-                    // Email
-                    if ($housekeeper->isNotificationEnabled('room_cleaning')) {
-                        try {
-                            \Mail::to($housekeeper->email)->send(
-                                new \App\Mail\RoomNeedsCleaningMail($booking->room, $booking)
-                            );
-                        } catch (\Exception $e) {
-                            \Log::error('Failed to send room cleaning notification: ' . $e->getMessage());
-                        }
-                    }
-
-                    // SMS
-                    if ($housekeeper->phone) {
-                        try {
-                            $smsService = app(SmsService::class);
-                            $smsMessage = "Cleaning Alert: Room {$booking->room->room_number} is now vacant and needs cleaning (Guest: {$booking->guest_name}).";
-                            $smsService->sendSms($housekeeper->phone, $smsMessage, 'sms_checkin_checkout_staff');
-                        } catch (\Exception $e) {
-                            \Log::error("Failed to send room cleaning SMS to housekeeper: " . $e->getMessage());
-                        }
-                    }
-                }
+                $booking->room->markReadyAfterCheckout((int) $booking->id, 'Auto-cleaned at guest check-out (reception)');
             }
         }
 

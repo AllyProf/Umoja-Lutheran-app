@@ -2166,15 +2166,9 @@ class ReceptionController extends Controller
                 'status' => 'completed',
             ]);
 
-            // Mark room as needing cleaning
+            // Auto-clean: room is ready for the next guest immediately after check-out
             if ($booking->room) {
-                $booking->room->update(['status' => 'to_be_cleaned']);
-
-                // Create cleaning log entry
-                \App\Models\RoomCleaningLog::create([
-                    'room_id' => $booking->room->id,
-                    'status' => 'needs_cleaning',
-                ]);
+                $booking->room->markReadyAfterCheckout((int) $booking->id, 'Auto-cleaned at corporate check-out');
             }
         }
 

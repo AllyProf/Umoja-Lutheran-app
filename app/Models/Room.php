@@ -80,5 +80,38 @@ class Room extends Model
     {
         return $this->hasMany(RoomIssue::class);
     }
+
+    /**
+     * After guest check-out: mark the room clean and available immediately
+     * so reception can assign it to the next guest (no housekeeper step).
+     *
+     * @param  int|null  $exceptBookingId  Booking being checked out right now
+     */
+    public function markReadyAfterCheckout(?int $exceptBookingId = null, ?string $notes = null): void
+    {
+        // Never override maintenance
+        if ($this->status === 'maintenance') {
+            return;
+        }
+
+        // Another guest still checked in on this room → keep occupied
+        $stillOccupied = $this->bookings()
+            ->where('check_in_status', 'checked_in')
+            ->when($exceptBookingId, fn ($q) => $q->where('id', '!=', $exceptBookingId))
+            ->exists();
+
+        if ($stillOccupied) {
+            return;
+        }
+
+        $this->update(['status' => 'available']);
+
+        RoomCleaningLog::create([
+            'room_id' => $this->id,
+            'status' => 'cleaned',
+            'cleaned_at' => now(),
+            'notes' => $notes ?: 'Auto-cleaned at guest check-out',
+        ]);
+    }
 }
 

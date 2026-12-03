@@ -144,24 +144,9 @@
                                             <span class="input-group-text" id="currency_symbol">TSh</span>
                                         </div>
                                         <input class="form-control" type="number" step="0.01" id="amount" name="amount"
-                                            value="{{ number_format($parkingService->price_tanzanian, 0, '.', '') }}"
-                                            min="0" required>
-                                    </div>
-                                    <div class="form-check mt-2">
-                                        <label class="form-check-label">
-                                            <input class="form-check-input" type="checkbox" id="custom_amount"
-                                                onchange="calculateAmount()">
-                                            <strong>Enter Custom Amount</strong>
-                                        </label>
+                                            placeholder="Enter amount" min="0" required>
                                     </div>
                                     <small class="form-text text-muted" id="amount_conversion"></small>
-                                    <small class="form-text text-info">
-                                        <i class="fa fa-info-circle"></i> Recommended:
-                                        <span
-                                            id="recommended_amount_tzs">{{ number_format($parkingService->price_tanzanian, 0) }}
-                                            TSh</span>
-                                        (per vehicle)
-                                    </small>
                                 </div>
                             </div>
                             <div class="col-md-6">
@@ -212,8 +197,7 @@
                                                 <span class="input-group-text" id="paid_currency_symbol">TSh</span>
                                             </div>
                                             <input class="form-control" type="number" step="0.01" id="amount_paid"
-                                                name="amount_paid"
-                                                value="{{ number_format($parkingService->price_tanzanian, 0, '.', '') }}" min="0">
+                                                name="amount_paid" placeholder="Enter amount paid" min="0">
                                         </div>
                                     </div>
                                 </div>
@@ -310,9 +294,6 @@
                     daysLabel.style.display = 'inline-block';
                 }
 
-                currentPrice = (priceTanzanian + priceNight) * diffDays;
-                document.getElementById('recommended_amount_tzs').innerText =
-                    new Intl.NumberFormat().format(Math.round(priceTanzanian + priceNight)) + ' TSh x ' + diffDays + ' Days';
             } else {
                 // Priority 2: single-day span
                 const timeToMins = (t) => {
@@ -352,45 +333,7 @@
                 }
 
                 if ((isAllDayCheckBox && isAllDayCheckBox.checked) || spansBoth) {
-                    currentPrice = priceTanzanian + priceNight;
                     if (isAllDayCheckBox && spansBoth) isAllDayCheckBox.checked = true;
-
-                    const label = spansBoth ? ' TSh (Day + Night Span Applied)' : ' TSh (All Day: Day + Night)';
-                    document.getElementById('recommended_amount_tzs').innerText =
-                        new Intl.NumberFormat().format(Math.round(currentPrice)) + label;
-                } else if (startMins !== null) {
-                    if (startMins >= dayStartMins && startMins <= dayEndMins) {
-                        currentPrice = priceTanzanian;
-                        document.getElementById('recommended_amount_tzs').innerText =
-                            new Intl.NumberFormat().format(Math.round(priceTanzanian)) + ' TSh (Day)';
-                    } else {
-                        currentPrice = priceNight;
-                        document.getElementById('recommended_amount_tzs').innerText =
-                            new Intl.NumberFormat().format(Math.round(priceNight)) + ' TSh (Night)';
-                    }
-                }
-            }
-
-            let calculatedAmount = 0;
-
-            if (pricingType === 'per_person') {
-                calculatedAmount = currentPrice * numVehicles;
-            } else {
-                calculatedAmount = currentPrice;
-            }
-
-            const customAmountCheckBox = document.getElementById('custom_amount');
-            if (customAmountCheckBox && customAmountCheckBox.checked) {
-                return;
-            }
-
-            if (amountInput) {
-                amountInput.value = calculatedAmount.toFixed(2);
-                const isPaid = document.getElementById('status_paid').checked;
-                if (isPaid) {
-                    amountPaidInput.value = calculatedAmount.toFixed(2);
-                } else {
-                    amountPaidInput.value = '0.00';
                 }
             }
         }
