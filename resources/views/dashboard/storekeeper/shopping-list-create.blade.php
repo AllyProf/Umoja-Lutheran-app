@@ -58,19 +58,25 @@
                         <select name="lpo_id" id="lpoSelect" class="form-control">
                             <option value="">No LPO linked</option>
                             @forelse($lpos as $lpo)
-                                <option value="{{ $lpo->id }}">
+                                @php
+                                    $lpoRemain = (float) $lpo->remaining_balance;
+                                    $lpoTotal = (float) $lpo->total_amount;
+                                @endphp
+                                <option value="{{ $lpo->id }}"
+                                    data-remaining="{{ $lpoRemain }}"
+                                    data-budget="{{ $lpoTotal }}"
+                                    {{ $lpoRemain <= 0 ? 'disabled' : '' }}>
                                     LPO #{{ $lpo->id }}
                                     · {{ $lpo->start_date->format('d M') }} – {{ $lpo->end_date->format('d M Y') }}
-                                    · {{ ucfirst(str_replace('_', ' ', $lpo->status)) }}
-                                    @if($lpo->total_amount)
-                                        · {{ number_format($lpo->total_amount) }} TZS
-                                    @endif
+                                    · Remain {{ number_format($lpoRemain, 0) }} / {{ number_format($lpoTotal, 0) }} TZS
+                                    {{ $lpoRemain <= 0 ? ' (exhausted)' : '' }}
                                 </option>
                             @empty
                                 <option value="" disabled>No open LPO budgets found</option>
                             @endforelse
                         </select>
-                        <small class="text-muted">Create an LPO under Local Purchase Orders if the list is empty.</small>
+                        <small class="text-muted">Only LPO budgets with remaining balance can be linked.</small>
+                        <div id="lpoRemainBanner" class="alert py-2 px-3 mt-2 mb-0 d-none"></div>
                     </div>
                     <div class="col-12 form-group mb-0">
                         <label class="font-weight-bold">Notes for accountant</label>
@@ -141,6 +147,19 @@
                 <div id="cartItems" class="po-cart-items"></div>
 
                 <div class="po-footer mt-3 pt-3 border-top">
+                    <div id="lpoBudgetPanel" class="po-lpo-budget d-none mb-3">
+                        <div class="d-flex justify-content-between small font-weight-bold text-uppercase mb-1">
+                            <span>LPO remaining</span>
+                            <span id="lpoRemainLabel">0 TZS</span>
+                        </div>
+                        <div class="progress po-lpo-progress mb-2">
+                            <div class="progress-bar" id="lpoRemainBar" style="width:0%"></div>
+                        </div>
+                        <div id="lpoOverAlert" class="alert alert-danger py-2 px-3 mb-0 d-none">
+                            <i class="fa fa-exclamation-triangle mr-1"></i>
+                            <span id="lpoOverText">List total exceeds remaining LPO budget.</span>
+                        </div>
+                    </div>
                     <div class="d-flex justify-content-between align-items-center mb-3">
                         <span class="text-muted font-weight-bold text-uppercase" style="font-size:.75rem;">Est. total</span>
                         <strong class="h4 mb-0 text-primary" id="displayTotal">0 TZS</strong>
@@ -333,6 +352,36 @@
         margin-top: 8px;
         text-align: right;
     }
+    .po-cart-row.is-over-budget {
+        border-color: #e74a3b;
+        background: #fff8f8;
+    }
+    .po-budget-hint {
+        font-weight: 600;
+        font-size: .75rem;
+    }
+    .po-lpo-budget {
+        background: #fafafa;
+        border: 1px solid #eee;
+        padding: 10px 12px;
+    }
+    .po-lpo-progress {
+        height: 8px;
+        background: #e9ecef;
+        border-radius: 0;
+    }
+    .po-lpo-progress .progress-bar {
+        background: #1b7a3d;
+    }
+    .po-lpo-budget.is-over .progress-bar {
+        background: #b00020;
+    }
+    .po-lpo-budget.is-warn .progress-bar {
+        background: #c47b00;
+    }
+    #displayTotal.is-over {
+        color: #b00020 !important;
+    }
 </style>
 
 @php
@@ -395,26 +444,31 @@
     $lpoCatalog = $lpos->map(function ($lpo) use ($resolveDisplayName, $resolveBuyingPrice) {
         return [
             'id' => $lpo->id,
+            'budget_total' => (float) $lpo->total_amount,
+            'remaining' => (float) $lpo->remaining_balance,
+            'spent' => (float) $lpo->total_spent_amount,
             'items' => $lpo->items->map(function ($item) use ($resolveDisplayName, $resolveBuyingPrice) {
                 $variant = $item->productVariant;
                 $product = $variant?->product;
                 $name = $product
                     ? $resolveDisplayName($product, $variant, $item->item_name)
                     : ($item->item_name ?: 'Item');
-                $registeredPrice = $resolveBuyingPrice($variant);
-                $lpoPrice = (float) ($item->unit_price ?? 0);
+                // Unit price starts from registered buying price — LPO amount is TOTAL budget only
+                $unitPrice = $resolveBuyingPrice($variant);
+                $budgetTotal = (float) ($item->total_price ?? $item->unit_price ?? 0);
+                $unit = $item->unit
+                    ?: ($variant?->receiving_unit ?? $variant?->purchasing_unit ?? 'pcs');
 
                 return [
                     'product_id' => $product?->id,
                     'variant_id' => $item->product_variant_id,
                     'name' => $name,
-                    'unit' => $item->unit ?: ($variant?->purchasing_unit ?? 'pcs'),
-                    // Prefer LPO budget price, else registered buying price
-                    'price' => $lpoPrice > 0 ? $lpoPrice : $registeredPrice,
-                    'quantity' => (float) $item->quantity,
+                    'unit' => $unit,
+                    'price' => $unitPrice,
+                    'quantity' => 1,
                     'category' => $product?->category ?? 'other',
-                    'budget_qty' => (float) $item->quantity,
-                    'budget_total' => (float) $item->total_price,
+                    'budget_total' => $budgetTotal,
+                    'budget_remaining' => max(0, (float) ($item->actual_balance ?? $budgetTotal)),
                 ];
             })->values(),
         ];
@@ -424,6 +478,7 @@
 <script>
     let cart = [];
     let visibleCatalog = [];
+    let lpoOverBudget = false;
     const prefillItems = @json($prefillItems ?? []);
     const allProducts = @json($catalogProducts);
     const lpoCatalog = @json($lpoCatalog);
@@ -435,6 +490,23 @@
         });
 
         document.getElementById('productSearch').addEventListener('input', applyProductFilters);
+
+        document.getElementById('purchaseListForm').addEventListener('submit', function (e) {
+            updateLpoBudgetUi(getCartTotal());
+            if (lpoOverBudget) {
+                e.preventDefault();
+                const selected = getSelectedLpo();
+                const remain = selected ? Number(selected.remaining || 0) : 0;
+                if (typeof showErrorAlert === 'function') {
+                    showErrorAlert(
+                        'Exceeds LPO remaining',
+                        'List total is higher than remaining LPO budget (' + remain.toLocaleString() + ' TZS). Reduce qty or prices.'
+                    );
+                } else {
+                    alert('List total exceeds remaining LPO budget (' + remain.toLocaleString() + ' TZS).');
+                }
+            }
+        });
 
         visibleCatalog = allProducts.slice();
         renderProductList();
@@ -454,12 +526,98 @@
             });
             renderCart();
         }
+        updateLpoBudgetUi(getCartTotal());
     });
 
     function getSelectedLpo() {
         const lpoId = document.getElementById('lpoSelect').value;
         if (!lpoId) return null;
         return lpoCatalog.find(l => l.id == lpoId) || null;
+    }
+
+    function getCartTotal() {
+        return cart.reduce(function (sum, item) {
+            return sum + ((Number(item.quantity) || 0) * (Number(item.price) || 0));
+        }, 0);
+    }
+
+    function updateLpoBudgetUi(cartTotal) {
+        const selected = getSelectedLpo();
+        const panel = document.getElementById('lpoBudgetPanel');
+        const banner = document.getElementById('lpoRemainBanner');
+        const overAlert = document.getElementById('lpoOverAlert');
+        const overText = document.getElementById('lpoOverText');
+        const remainLabel = document.getElementById('lpoRemainLabel');
+        const bar = document.getElementById('lpoRemainBar');
+        const totalEl = document.getElementById('displayTotal');
+        const submitBtn = document.getElementById('submitBtn');
+
+        lpoOverBudget = false;
+
+        if (!selected) {
+            panel?.classList.add('d-none');
+            banner?.classList.add('d-none');
+            totalEl?.classList.remove('is-over');
+            if (submitBtn) {
+                submitBtn.disabled = cart.length === 0;
+                submitBtn.innerHTML = '<i class="fa fa-paper-plane mr-1"></i> Submit to Accountant';
+            }
+            return;
+        }
+
+        const remaining = Math.max(0, Number(selected.remaining || 0));
+        const budget = Math.max(0, Number(selected.budget_total || 0));
+        const overBy = Math.max(0, cartTotal - remaining);
+        lpoOverBudget = cartTotal > remaining + 0.009;
+
+        panel?.classList.remove('d-none');
+        panel?.classList.toggle('is-over', lpoOverBudget);
+        panel?.classList.toggle('is-warn', !lpoOverBudget && remaining > 0 && cartTotal >= remaining * 0.85);
+
+        if (remainLabel) {
+            remainLabel.textContent = remaining.toLocaleString() + ' TZS';
+        }
+
+        if (bar) {
+            const usedPct = budget > 0
+                ? Math.min(100, ((budget - remaining + cartTotal) / budget) * 100)
+                : (lpoOverBudget ? 100 : 0);
+            bar.style.width = usedPct + '%';
+        }
+
+        if (banner) {
+            banner.classList.remove('d-none', 'alert-success', 'alert-warning', 'alert-danger', 'alert-info');
+            if (lpoOverBudget) {
+                banner.classList.add('alert-danger');
+                banner.innerHTML = '<i class="fa fa-ban mr-1"></i> List total <strong>'
+                    + cartTotal.toLocaleString() + ' TZS</strong> exceeds LPO remaining <strong>'
+                    + remaining.toLocaleString() + ' TZS</strong> by <strong>'
+                    + overBy.toLocaleString() + ' TZS</strong>. Reduce items before submit.';
+            } else {
+                banner.classList.add('alert-info');
+                banner.innerHTML = '<i class="fa fa-info-circle mr-1"></i> LPO #' + selected.id
+                    + ' remaining: <strong>' + remaining.toLocaleString() + ' TZS</strong>'
+                    + (budget > 0 ? ' of ' + budget.toLocaleString() + ' TZS' : '') + '.';
+            }
+        }
+
+        if (overAlert && overText) {
+            overAlert.classList.toggle('d-none', !lpoOverBudget);
+            overText.textContent = lpoOverBudget
+                ? ('List total ' + cartTotal.toLocaleString() + ' TZS exceeds remaining '
+                    + remaining.toLocaleString() + ' TZS by ' + overBy.toLocaleString() + ' TZS.')
+                : '';
+        }
+
+        totalEl?.classList.toggle('is-over', lpoOverBudget);
+
+        if (submitBtn) {
+            const canSubmit = cart.length > 0 && !lpoOverBudget;
+            submitBtn.disabled = !canSubmit;
+            submitBtn.innerHTML = lpoOverBudget
+                ? '<i class="fa fa-ban mr-1"></i> Exceeds LPO remaining'
+                : '<i class="fa fa-paper-plane mr-1"></i> Submit to Accountant';
+        }
     }
 
     function onLpoChange(lpoId) {
@@ -473,6 +631,7 @@
             hint.classList.add('d-none');
             categoryFilters.style.display = '';
             renderProductList();
+            updateLpoBudgetUi(getCartTotal());
             showToast('Showing all products');
             return;
         }
@@ -491,9 +650,9 @@
             unit: item.unit || 'pcs',
             price: item.price || 0,
             category: item.category || 'other',
-            budget_qty: item.budget_qty,
-            budget_total: item.budget_total,
-            quantity: item.budget_qty || 1,
+            budget_total: item.budget_total || 0,
+            budget_remaining: item.budget_remaining != null ? item.budget_remaining : (item.budget_total || 0),
+            quantity: 1,
         }));
 
         badge.textContent = visibleCatalog.length + ' LPO item' + (visibleCatalog.length === 1 ? '' : 's');
@@ -501,16 +660,21 @@
         hint.classList.remove('d-none');
         categoryFilters.style.display = 'none';
 
-        // Sync prices for items already in cart
+        // Attach LPO budget metadata to matching cart lines (do not overwrite unit price with budget amount)
         cart.forEach(item => {
             const match = visibleCatalog.find(li =>
                 (li.variant_id && li.variant_id == item.variant_id) ||
                 (!li.variant_id && li.name.toLowerCase() === item.name.toLowerCase())
             );
-            if (match) item.price = match.price;
+            if (match) {
+                item.budget_total = match.budget_total || 0;
+                item.budget_remaining = match.budget_remaining != null ? match.budget_remaining : (match.budget_total || 0);
+                if (!item.unit) item.unit = match.unit || 'pcs';
+            }
         });
         renderCart();
         renderProductList();
+        updateLpoBudgetUi(getCartTotal());
         showToast('Showing LPO #' + lpoId + ' items only');
     }
 
@@ -540,21 +704,15 @@
 
         empty.classList.add('d-none');
         list.innerHTML = filtered.map((item, idx) => {
-            const priceLabel = Number(item.price || 0) > 0
-                ? `${Number(item.price).toLocaleString()} TZS`
-                : 'No price set';
+            const unitPriceLabel = Number(item.price || 0) > 0
+                ? `Unit ~ ${Number(item.price).toLocaleString()} TZS`
+                : 'Set unit price in list';
+            const budgetLabel = Number(item.budget_total || 0) > 0
+                ? `LPO budget ${Number(item.budget_total).toLocaleString()} TZS`
+                : 'No LPO budget';
             const meta = lpoMode
-                ? `Budget qty: ${item.budget_qty || 0} ${item.unit || ''} · ${priceLabel}`
-                : `${String(item.category || '').replace(/_/g, ' ')} · ${item.unit || 'pcs'} · ${priceLabel}`;
-            const payload = {
-                product_id: item.product_id,
-                variant_id: item.variant_id,
-                name: item.name,
-                unit: item.unit || 'pcs',
-                price: item.price || 0,
-                quantity: lpoMode ? (item.budget_qty || 1) : 1,
-                category: item.category || 'other',
-            };
+                ? `${item.unit || 'pcs'} · ${budgetLabel} · ${unitPriceLabel}`
+                : `${String(item.category || '').replace(/_/g, ' ')} · ${item.unit || 'pcs'} · ${unitPriceLabel}`;
             return `
                 <button type="button" class="po-product-row" data-idx="${idx}"
                     data-category="${escapeAttr(item.category || '')}"
@@ -577,8 +735,10 @@
                     name: item.name,
                     unit: item.unit || 'pcs',
                     price: item.price || 0,
-                    quantity: lpoMode ? (item.budget_qty || 1) : 1,
+                    quantity: 1,
                     category: item.category || 'other',
+                    budget_total: item.budget_total || 0,
+                    budget_remaining: item.budget_remaining != null ? item.budget_remaining : (item.budget_total || 0),
                 });
             });
         });
@@ -597,8 +757,10 @@
                 name: item.name,
                 unit: item.unit || 'pcs',
                 price: item.price || 0,
-                quantity: item.budget_qty || 1,
+                quantity: 1,
                 category: item.category || 'other',
+                budget_total: item.budget_total || 0,
+                budget_remaining: item.budget_remaining != null ? item.budget_remaining : (item.budget_total || 0),
             }, false);
         });
         renderCart();
@@ -616,9 +778,16 @@
 
         if (existing) {
             existing.quantity = (parseFloat(existing.quantity) || 0) + (parseFloat(item.quantity) || 1);
-            if (item.price) existing.price = item.price;
+            if (item.budget_total != null) existing.budget_total = item.budget_total;
+            if (item.budget_remaining != null) existing.budget_remaining = item.budget_remaining;
+            if (item.unit) existing.unit = item.unit;
+            // Keep existing unit price unless still empty
+            if (!(Number(existing.price) > 0) && Number(item.price) > 0) {
+                existing.price = item.price;
+            }
         } else {
             item.quantity = item.quantity || 1;
+            item.price = item.price || 0;
             cart.push(item);
         }
 
@@ -644,7 +813,7 @@
             hidden.innerHTML = '';
             badge.textContent = '0 items';
             totalEl.textContent = '0 TZS';
-            submitBtn.disabled = true;
+            updateLpoBudgetUi(0);
             return;
         }
 
@@ -656,13 +825,19 @@
             const price = Number(item.price) || 0;
             const lineTotal = qty * price;
             total += lineTotal;
+            const budget = Number(item.budget_total || 0);
+            const overBudget = budget > 0 && lineTotal > budget;
 
-            const unitSelect = unitOptions.map(u =>
-                `<option value="${u}" ${item.unit === u ? 'selected' : ''}>${u}</option>`
+            let unitSelect = unitOptions.map(u =>
+                `<option value="${u}" ${String(item.unit).toLowerCase() === String(u).toLowerCase() ? 'selected' : ''}>${u}</option>`
             ).join('');
+            // Keep registered/LPO unit even if not in default list
+            if (item.unit && !unitOptions.some(u => String(u).toLowerCase() === String(item.unit).toLowerCase())) {
+                unitSelect = `<option value="${escapeAttr(item.unit)}" selected>${escapeHtml(item.unit)}</option>` + unitSelect;
+            }
 
             html += `
-                <div class="po-cart-row">
+                <div class="po-cart-row ${overBudget ? 'is-over-budget' : ''}">
                     <div class="po-cart-row-title">
                         ${escapeHtml(item.name)}
                         <button type="button" class="remove-btn" onclick="removeFromCart(${index})" title="Remove">
@@ -682,12 +857,15 @@
                             </select>
                         </div>
                         <div>
-                            <label>Unit price</label>
+                            <label>Price / unit</label>
                             <input type="number" class="form-control" min="0" step="1"
                                 value="${item.price}" oninput="liveUpdate(${index}, 'price', this.value)">
                         </div>
                     </div>
-                    <div class="po-line-total">Line: ${lineTotal.toLocaleString()} TZS</div>
+                    <div class="po-line-total">
+                        Line: ${lineTotal.toLocaleString()} TZS
+                        ${budget > 0 ? `<span class="po-budget-hint ${overBudget ? 'text-danger' : 'text-muted'}"> · LPO budget ${budget.toLocaleString()} TZS</span>` : ''}
+                    </div>
                 </div>
             `;
 
@@ -707,6 +885,7 @@
         hidden.innerHTML = hiddenHtml;
         badge.textContent = cart.length + (cart.length === 1 ? ' item' : ' items');
         totalEl.textContent = total.toLocaleString() + ' TZS';
+        updateLpoBudgetUi(total);
     }
 
     function liveUpdate(index, key, value) {
@@ -729,11 +908,22 @@
         });
         document.getElementById('displayTotal').textContent = total.toLocaleString() + ' TZS';
 
+        const item = cart[index];
+        const lineTotal = (Number(item.quantity) || 0) * (Number(item.price) || 0);
+        const budget = Number(item.budget_remaining || item.budget_total || 0);
+        const overBudget = budget > 0 && lineTotal > budget;
+        const cartRows = document.querySelectorAll('.po-cart-row');
+        if (cartRows[index]) {
+            cartRows[index].classList.toggle('is-over-budget', overBudget);
+        }
         const rows = document.querySelectorAll('.po-line-total');
         if (rows[index]) {
-            const lineTotal = (Number(cart[index].quantity) || 0) * (Number(cart[index].price) || 0);
-            rows[index].textContent = 'Line: ' + lineTotal.toLocaleString() + ' TZS';
+            rows[index].innerHTML = 'Line: ' + lineTotal.toLocaleString() + ' TZS'
+                + (budget > 0
+                    ? ` <span class="po-budget-hint ${overBudget ? 'text-danger' : 'text-muted'}"> · Item remain ${budget.toLocaleString()} TZS</span>`
+                    : '');
         }
+        updateLpoBudgetUi(total);
     }
 
     function removeFromCart(index) {

@@ -3,84 +3,15 @@
 @section('content')
 @php
     $stats = $summaryStats ?? ['brands' => $products->total(), 'variants' => 0, 'categories' => 0, 'active' => 0];
-
-    $productCards = $products->map(function ($product) {
-        $codes = $product->departments->pluck('code')->filter()->map(fn ($c) => strtolower($c))->all();
-        $cat = strtolower((string) $product->category);
-        $typ = strtolower((string) $product->type);
-
-        if (in_array('shared', $codes) || count(array_intersect($codes, ['bar', 'kitchen', 'housekeeping'])) >= 3 || $cat === 'general') {
-            $deptGroup = 'shared';
-            $deptLabel = 'Shared';
-            $deptBadge = 'warning';
-        } elseif (in_array('housekeeping', $codes) || $cat === 'housekeeping' || $typ === 'housekeeping') {
-            $deptGroup = 'housekeeping';
-            $deptLabel = 'Housekeeping';
-            $deptBadge = 'secondary';
-        } else {
-            $deptGroup = 'restaurant';
-            $deptLabel = 'Restaurant';
-            $deptBadge = 'info';
-        }
-
-        if (in_array($cat, ['vinywaji', 'alcoholic_beverage', 'non_alcoholic_beverage', 'water', 'juices', 'spirits', 'wines']) || $typ === 'drink') {
-            $kindLabel = 'Drinks';
-        } elseif (in_array($cat, ['chakula', 'food', 'meat_poultry', 'seafood', 'vegetables', 'dairy', 'kitchen', 'snacks']) || $typ === 'food') {
-            $kindLabel = 'Food';
-        } elseif ($cat === 'housekeeping' || $typ === 'housekeeping') {
-            $kindLabel = 'Housekeeping';
-        } elseif ($cat === 'general' || $typ === 'general') {
-            $kindLabel = 'General';
-        } else {
-            $kindLabel = $cat ? ucfirst(str_replace('_', ' ', $cat)) : '—';
-        }
-
-        $firstVariant = $product->variants->first();
-        $receivingUnit = $firstVariant->receiving_unit ?? 'Pcs';
-        $rawSell = strtolower((string) ($firstVariant->selling_unit ?? ''));
-        // Legacy values (glass/pic/serving) display as Pcs — store sells by pieces
-        $sellingUnit = in_array($rawSell, ['glass', 'pic', 'serving', 'tot', 'shot', 'cocktail', ''])
-            ? 'Pcs'
-            : ($firstVariant->selling_unit ?? 'Pcs');
-        $buyingPrice = $firstVariant->buying_price ?? 0;
-        $sellingPrice = $firstVariant->selling_price_per_pic ?? 0;
-
-        $stockQty = 0.0;
-        foreach ($product->variants as $variant) {
-            $stockQty += (float) $variant->getCurrentStock();
-        }
-        $unitLower = strtolower($receivingUnit);
-        $isWholeUnit = in_array($unitLower, ['pcs', 'pc', 'piece', 'pieces', 'unit', 'units', 'bottle', 'bottles', 'pic'], true)
-            || !preg_match('/kg|litre|liter|gram|ml/i', $receivingUnit);
-        $stockDisplay = $isWholeUnit
-            ? number_format((int) round(max(0, $stockQty)))
-            : rtrim(rtrim(number_format(max(0, $stockQty), 2, '.', ','), '0'), '.');
-
-        return [
-            'product' => $product,
-            'deptGroup' => $deptGroup,
-            'deptLabel' => $deptLabel,
-            'deptBadge' => $deptBadge,
-            'kindLabel' => $kindLabel,
-            'usage' => $product->usage ?? 'for_sale',
-            'is_returnable' => (bool) ($product->is_returnable ?? false),
-            'receivingUnit' => $receivingUnit,
-            'sellingUnit' => $sellingUnit,
-            'buyingPrice' => $buyingPrice,
-            'sellingPrice' => $sellingPrice,
-            'stockQty' => $stockQty,
-            'stockDisplay' => $stockDisplay,
-            'stockLow' => $stockQty <= 0,
-        ];
-    });
+    $viewMode = $viewMode ?? request('view', 'grid');
 @endphp
 
 <div class="app-title">
     <div>
-        <h1><i class="fa fa-cubes"></i> Store Products</h1>
-        <p>Products registered for Restaurant, Housekeeping, and Shared use</p>
+        <h1><i class="fa fa-cubes"></i> Store products</h1>
+        <p>Registered for Restaurant, Housekeeping, and Shared — search as you type</p>
     </div>
-    <ul class="app-breadcrumb breadcrumb">
+    <ul class="app-breadcrumb breadcrumb mb-0">
         <li class="breadcrumb-item"><i class="fa fa-home fa-lg"></i></li>
         <li class="breadcrumb-item"><a href="{{ route('storekeeper.dashboard') }}">Dashboard</a></li>
         <li class="breadcrumb-item active">Products</li>
@@ -100,353 +31,475 @@
     </div>
 @endif
 
-<div class="row mb-4">
-    <div class="col-md-3 col-6 mb-3">
-        <div class="widget-small primary coloured-icon">
-            <i class="icon fa fa-cube fa-2x"></i>
-            <div class="info">
-                <h4>Products</h4>
-                <p><b>{{ $stats['brands'] ?? $products->total() }}</b></p>
-            </div>
+<div class="row prd-stat-row">
+    <div class="col-6 col-md-3 mb-3">
+        <div class="prd-stat">
+            <div class="prd-stat-label">Products</div>
+            <div class="prd-stat-value">{{ number_format($stats['brands'] ?? $products->total()) }}</div>
         </div>
     </div>
-    <div class="col-md-3 col-6 mb-3">
-        <div class="widget-small info coloured-icon">
-            <i class="icon fa fa-tags fa-2x"></i>
-            <div class="info">
-                <h4>Sizes / Packages</h4>
-                <p><b>{{ $stats['variants'] ?? 0 }}</b></p>
-            </div>
+    <div class="col-6 col-md-3 mb-3">
+        <div class="prd-stat">
+            <div class="prd-stat-label">Sizes / packages</div>
+            <div class="prd-stat-value">{{ number_format($stats['variants'] ?? 0) }}</div>
         </div>
     </div>
-    <div class="col-md-3 col-6 mb-3">
-        <div class="widget-small warning coloured-icon">
-            <i class="icon fa fa-sitemap fa-2x"></i>
-            <div class="info">
-                <h4>Groups</h4>
-                <p><b>{{ $stats['categories'] ?? 0 }}</b></p>
-            </div>
+    <div class="col-6 col-md-3 mb-3">
+        <div class="prd-stat">
+            <div class="prd-stat-label">Groups</div>
+            <div class="prd-stat-value">{{ number_format($stats['categories'] ?? 0) }}</div>
         </div>
     </div>
-    <div class="col-md-3 col-6 mb-3">
-        <div class="widget-small success coloured-icon">
-            <i class="icon fa fa-check fa-2x"></i>
-            <div class="info">
-                <h4>Active</h4>
-                <p><b>{{ $stats['active'] ?? 0 }}</b></p>
-            </div>
-        </div>
+    <div class="col-6 col-md-3 mb-3">
+        <a href="{{ route('storekeeper.products.create') }}" class="prd-stat prd-stat-link is-action">
+            <div class="prd-stat-label">Register product</div>
+            <div class="prd-stat-value prd-stat-cta">New →</div>
+        </a>
     </div>
 </div>
 
-<div class="tile shadow-sm">
-    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3" style="gap:12px;">
-        <div class="products-search flex-grow-1" style="max-width:340px;">
-            <i class="fa fa-search"></i>
-            <input type="text" id="productSearch" class="form-control" placeholder="Search product name…">
+<div class="tile border-0 shadow-sm prd-panel">
+    <div class="prd-toolbar">
+        <div class="prd-search-wrap">
+            <i class="fa fa-search prd-search-icon"></i>
+            <input
+                type="search"
+                id="prdSearchInput"
+                class="form-control prd-search-input"
+                placeholder="Type to search products…"
+                value="{{ request('search') }}"
+                autocomplete="off"
+                autofocus
+            >
+            <button type="button" class="prd-search-clear {{ request('search') ? '' : 'd-none' }}" id="prdSearchClear" title="Clear search">
+                <i class="fa fa-times"></i>
+            </button>
+            <span class="prd-search-spinner d-none" id="prdSearchSpinner">
+                <i class="fa fa-spinner fa-spin"></i>
+            </span>
         </div>
-        <div class="d-flex flex-wrap align-items-center" style="gap:8px;">
-            <div class="btn-group btn-group-sm" id="deptFilters" role="group">
+
+        <div class="prd-toolbar-actions">
+            <div class="btn-group btn-group-sm prd-dept-filters" id="deptFilters" role="group">
                 <button type="button" class="btn btn-outline-secondary active" data-filter="all">All</button>
                 <button type="button" class="btn btn-outline-secondary" data-filter="restaurant">Restaurant</button>
                 <button type="button" class="btn btn-outline-secondary" data-filter="housekeeping">Housekeeping</button>
                 <button type="button" class="btn btn-outline-secondary" data-filter="shared">Shared</button>
             </div>
-            <div class="btn-group btn-group-sm" id="viewToggle" role="group">
-                <button type="button" class="btn btn-outline-primary active" data-view="grid" title="Grid view">
+            <div class="btn-group btn-group-sm prd-view-toggle" id="viewToggle" role="group">
+                <button type="button" class="btn btn-outline-secondary {{ $viewMode !== 'list' ? 'active' : '' }}" data-view="grid" title="Grid view">
                     <i class="fa fa-th-large"></i>
                 </button>
-                <button type="button" class="btn btn-outline-primary" data-view="list" title="List view">
+                <button type="button" class="btn btn-outline-secondary {{ $viewMode === 'list' ? 'active' : '' }}" data-view="list" title="List view">
                     <i class="fa fa-list"></i>
                 </button>
             </div>
-            <a href="{{ route('storekeeper.products.create') }}" class="btn btn-primary">
-                <i class="fa fa-plus"></i> Register Product
+            <a href="{{ route('storekeeper.products.create') }}" class="btn btn-success btn-sm">
+                <i class="fa fa-plus"></i> Register
             </a>
         </div>
     </div>
 
-    @if($products->count() > 0)
-        {{-- GRID VIEW --}}
-        <div id="productsGrid" class="products-grid">
-            @foreach($productCards as $card)
-                @php $product = $card['product']; @endphp
-                <div class="product-card product-row"
-                    data-name="{{ strtolower($product->name) }}"
-                    data-dept="{{ $card['deptGroup'] }}">
-                    <div class="product-card-top">
-                        <div class="product-card-icon">
-                            <i class="fa fa-cube"></i>
-                        </div>
-                        <div>
-                            <h5 class="mb-1">{{ $product->name }}</h5>
-                            <span class="badge badge-{{ $card['deptBadge'] }}">{{ $card['deptLabel'] }}</span>
-                            @if($card['usage'] === 'internal')
-                                <span class="badge badge-light border">Internal</span>
-                            @else
-                                <span class="badge badge-success">For sale</span>
-                            @endif
-                            @if($card['is_returnable'])
-                                <span class="badge badge-info"><i class="fa fa-undo"></i> Returnable</span>
-                            @endif
-                        </div>
-                    </div>
-                    <div class="product-card-meta">
-                        <div>
-                            <span>In stock</span>
-                            <strong class="{{ $card['stockLow'] ? 'text-danger' : 'text-success' }}">
-                                {{ $card['stockDisplay'] }} {{ $card['receivingUnit'] }}
-                            </strong>
-                        </div>
-                        <div><span>Receive</span><strong>{{ $card['receivingUnit'] }}</strong></div>
-                        @if($card['usage'] === 'for_sale')
-                            <div><span>Sell</span><strong>{{ $card['sellingUnit'] }}</strong></div>
-                        @endif
-                        <div><span>Buy</span><strong>{{ number_format($card['buyingPrice']) }} TZS</strong></div>
-                        @if($card['usage'] === 'for_sale')
-                            <div><span>Sell price</span><strong>{{ number_format($card['sellingPrice']) }} TZS</strong></div>
-                        @endif
-                    </div>
-                    <div class="product-card-actions">
-                        <a href="{{ route('storekeeper.products.edit', $product->id) }}"
-                            class="btn btn-sm btn-outline-primary">
-                            <i class="fa fa-edit"></i> Edit
-                        </a>
-                        <form action="{{ route('storekeeper.products.destroy', $product->id) }}"
-                            method="POST" class="d-inline"
-                            onsubmit="return confirm('Delete this product and all its sizes?');">
-                            @csrf
-                            @method('DELETE')
-                            <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete">
-                                <i class="fa fa-trash"></i>
-                            </button>
-                        </form>
-                    </div>
-                </div>
-            @endforeach
-        </div>
-
-        {{-- LIST VIEW --}}
-        <div id="productsList" class="table-responsive" style="display:none;">
-            <table class="table table-hover mb-0" id="productsTable">
-                <thead class="thead-light">
-                    <tr>
-                        <th>Product</th>
-                        <th>Department</th>
-                        <th>Usage</th>
-                        <th class="text-center">In stock</th>
-                        <th>Units</th>
-                        <th class="text-right">Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach($productCards as $card)
-                        @php $product = $card['product']; @endphp
-                        <tr class="product-row"
-                            data-name="{{ strtolower($product->name) }}"
-                            data-dept="{{ $card['deptGroup'] }}">
-                            <td>
-                                <strong class="text-dark">{{ $product->name }}</strong>
-                                <small class="d-block text-muted">
-                                    Buy {{ number_format($card['buyingPrice']) }} TZS
-                                    @if($card['usage'] === 'for_sale')
-                                        · Sell {{ number_format($card['sellingPrice']) }} TZS
-                                    @endif
-                                </small>
-                            </td>
-                            <td>
-                                <span class="badge badge-{{ $card['deptBadge'] }}">{{ $card['deptLabel'] }}</span>
-                            </td>
-                            <td>
-                                @if($card['usage'] === 'internal')
-                                    <span class="badge badge-light border">Internal</span>
-                                @else
-                                    <span class="badge badge-success">For sale</span>
-                                @endif
-                                @if($card['is_returnable'])
-                                    <span class="badge badge-info ml-1"><i class="fa fa-undo"></i> Returnable</span>
-                                @endif
-                            </td>
-                            <td class="text-center">
-                                <strong class="{{ $card['stockLow'] ? 'text-danger' : 'text-success' }}">
-                                    {{ $card['stockDisplay'] }}
-                                </strong>
-                                <small class="d-block text-muted">{{ $card['receivingUnit'] }}</small>
-                            </td>
-                            <td>
-                                <small class="text-muted">In:</small> {{ $card['receivingUnit'] }}
-                                @if($card['usage'] === 'for_sale')
-                                    <br><small class="text-muted">Out:</small> {{ $card['sellingUnit'] }}
-                                @endif
-                            </td>
-                            <td class="text-right text-nowrap">
-                                <a href="{{ route('storekeeper.products.edit', $product->id) }}"
-                                    class="btn btn-sm btn-outline-primary">
-                                    <i class="fa fa-edit"></i> Edit
-                                </a>
-                                <form action="{{ route('storekeeper.products.destroy', $product->id) }}"
-                                    method="POST" class="d-inline"
-                                    onsubmit="return confirm('Delete this product and all its sizes?');">
-                                    @csrf
-                                    @method('DELETE')
-                                    <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete">
-                                        <i class="fa fa-trash"></i>
-                                    </button>
-                                </form>
-                            </td>
-                        </tr>
-                    @endforeach
-                </tbody>
-            </table>
-        </div>
-
-        @include('dashboard.partials.bootstrap-pagination', ['paginator' => $products])
-    @else
-        <div class="text-center py-5">
-            <i class="fa fa-cubes fa-4x text-muted mb-3" style="opacity:.35;"></i>
-            <h4>No products yet</h4>
-            <p class="text-muted">Register products for Restaurant, Housekeeping, or Shared.</p>
-            <a href="{{ route('storekeeper.products.create') }}" class="btn btn-primary mt-2">
-                <i class="fa fa-plus"></i> Register Product
-            </a>
-        </div>
-    @endif
+    <div id="prdResults" data-base-url="{{ route('storekeeper.products.index') }}">
+        @include('dashboard.storekeeper.products.partials.results', ['products' => $products, 'viewMode' => $viewMode])
+    </div>
 </div>
-@endsection
 
-@section('scripts')
 <style>
-    .products-search { position: relative; }
-    .products-search i {
-        position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #858796;
+    .prd-stat-row { margin-top: 2px; }
+    .prd-stat {
+        background: #fff;
+        border: 1px solid #eeeeee;
+        border-top: 4px solid #8B0000;
+        padding: 16px 18px 18px;
+        height: 100%;
     }
-    .products-search input { padding-left: 36px; }
-    #productsTable td { vertical-align: middle; }
-    #deptFilters .btn.active,
-    #viewToggle .btn.active {
-        background: #4e73df;
-        border-color: #4e73df;
+    .prd-stat.is-action { border-top-color: #8B0000; }
+    a.prd-stat-link {
+        display: block;
+        text-decoration: none !important;
+        color: inherit;
+        transition: box-shadow .15s ease, transform .15s ease;
+    }
+    a.prd-stat-link:hover {
+        color: inherit;
+        box-shadow: 0 6px 18px rgba(16, 24, 40, .08);
+        transform: translateY(-1px);
+    }
+    .prd-stat-label {
+        font-size: .72rem;
+        text-transform: uppercase;
+        letter-spacing: .06em;
+        color: #111;
+        font-weight: 700;
+        margin-bottom: 8px;
+    }
+    .prd-stat-value {
+        font-size: 1.65rem;
+        font-weight: 700;
+        line-height: 1;
+        color: #111;
+        margin: 0;
+    }
+    .prd-stat-cta { font-size: 1.15rem; color: #8B0000; }
+
+    .prd-panel { border-radius: 0; padding: 18px 18px 8px; }
+    .prd-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 16px;
+        padding-bottom: 14px;
+        border-bottom: 1px solid #eee;
+    }
+    .prd-search-wrap {
+        position: relative;
+        flex: 1 1 280px;
+        max-width: 440px;
+    }
+    .prd-search-icon {
+        position: absolute;
+        left: 14px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: #888;
+        pointer-events: none;
+    }
+    .prd-search-input {
+        height: 44px;
+        padding-left: 40px;
+        padding-right: 68px;
+        border: 1px solid #ddd;
+        border-radius: 0;
+        font-size: .95rem;
+    }
+    .prd-search-input:focus {
+        border-color: #8B0000;
+        box-shadow: 0 0 0 2px rgba(139, 0, 0, .12);
+    }
+    .prd-search-clear,
+    .prd-search-spinner {
+        position: absolute;
+        top: 50%;
+        transform: translateY(-50%);
+        border: 0;
+        background: transparent;
+        color: #777;
+        width: 32px;
+        height: 32px;
+        line-height: 32px;
+        text-align: center;
+        padding: 0;
+    }
+    .prd-search-clear { right: 8px; cursor: pointer; }
+    .prd-search-spinner { right: 36px; color: #8B0000; }
+    .prd-toolbar-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+    }
+    .prd-dept-filters .btn.active,
+    .prd-view-toggle .btn.active {
+        background: #8B0000;
+        border-color: #8B0000;
         color: #fff;
     }
-    .products-grid {
+
+    .prd-results-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        font-size: .85rem;
+        color: #666;
+        margin-bottom: 12px;
+    }
+    .prd-results-query { color: #8B0000; font-weight: 600; }
+
+    .prd-grid {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-        gap: 16px;
+        gap: 14px;
     }
-    .product-card {
-        border: 1px solid #e3e6f0;
-        border-radius: 12px;
-        padding: 16px;
+    .prd-card {
         background: #fff;
+        border: 1px solid #eeeeee;
+        border-top: 4px solid #8B0000;
         display: flex;
         flex-direction: column;
-        gap: 12px;
-        transition: box-shadow .15s, border-color .15s;
+        transition: box-shadow .15s ease, transform .15s ease;
     }
-    .product-card:hover {
-        border-color: #4e73df;
-        box-shadow: 0 6px 18px rgba(78, 115, 223, .12);
+    .prd-card.is-low { border-top-color: #c47b00; background: #fffdf8; }
+    .prd-card:hover {
+        box-shadow: 0 6px 18px rgba(16, 24, 40, .08);
+        transform: translateY(-1px);
     }
-    .product-card-top {
-        display: flex;
-        gap: 12px;
-        align-items: flex-start;
-    }
-    .product-card-icon {
-        width: 44px;
-        height: 44px;
-        border-radius: 10px;
-        background: #f0f4ff;
-        color: #4e73df;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        flex-shrink: 0;
-        font-size: 1.1rem;
-    }
-    .product-card h5 {
+    .prd-card-main { padding: 16px 16px 8px; flex: 1; }
+    .prd-card-top { margin-bottom: 12px; }
+    .prd-card-title {
         font-size: 1rem;
         font-weight: 700;
-        color: #3a3b45;
-        margin: 0;
-        line-height: 1.3;
+        color: #8B0000;
+        margin: 0 0 8px;
+        line-height: 1.25;
     }
-    .product-card-meta {
+    .prd-card-badges { display: flex; flex-wrap: wrap; gap: 4px; }
+    .prd-badge {
+        display: inline-block;
+        font-size: .65rem;
+        font-weight: 700;
+        letter-spacing: .04em;
+        text-transform: uppercase;
+        padding: 4px 8px;
+        white-space: nowrap;
+    }
+    .prd-badge-info { background: #e8f4fc; color: #0b6e99; }
+    .prd-badge-secondary { background: #f0f0f0; color: #555; }
+    .prd-badge-warning { background: #fff4e0; color: #9a6700; }
+    .prd-badge-success { background: #e8f7ee; color: #1b7a3d; }
+    .prd-badge-muted { background: #f5f5f5; color: #666; border: 1px solid #e5e5e5; }
+
+    .prd-meta-grid {
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 8px;
-        background: #f8f9fc;
-        border-radius: 8px;
+        background: #fafafa;
+        border: 1px solid #f0f0f0;
         padding: 10px;
     }
-    .product-card-meta span {
+    .prd-meta-label {
         display: block;
         font-size: .65rem;
         text-transform: uppercase;
-        color: #858796;
+        letter-spacing: .04em;
         font-weight: 700;
+        color: #888;
+        margin-bottom: 2px;
     }
-    .product-card-meta strong {
-        font-size: .85rem;
-        color: #3a3b45;
-    }
-    .product-card-actions {
+    .prd-meta-grid strong { font-size: .85rem; color: #111; }
+
+    .prd-card-actions {
         display: flex;
         gap: 8px;
+        padding: 12px 16px 16px;
+        border-top: 1px solid #f3f3f3;
         margin-top: auto;
     }
-</style>
-<script>
-    let currentFilter = 'all';
-    let currentView = localStorage.getItem('storekeeperProductsView') || 'grid';
 
-    function applyFilters() {
-        const term = (document.getElementById('productSearch').value || '').toLowerCase().trim();
-        document.querySelectorAll('.product-row').forEach(row => {
-            const nameOk = !term || (row.dataset.name || '').includes(term);
-            const deptOk = currentFilter === 'all' || row.dataset.dept === currentFilter;
-            row.style.display = (nameOk && deptOk) ? '' : 'none';
+    .prd-table thead th {
+        font-size: .72rem;
+        text-transform: uppercase;
+        letter-spacing: .04em;
+        border-top: 0;
+        border-bottom: 2px solid #eee;
+        color: #666;
+        background: #fafafa;
+    }
+    .prd-table td { vertical-align: middle; }
+    .prd-list-name { color: #8B0000; }
+
+    .prd-empty {
+        text-align: center;
+        padding: 48px 16px;
+        color: #666;
+    }
+    .prd-empty .fa {
+        font-size: 2.2rem;
+        margin-bottom: 12px;
+        color: #bbb;
+        display: block;
+    }
+    .prd-empty h3 {
+        font-size: 1.15rem;
+        font-weight: 700;
+        color: #222;
+        margin-bottom: 6px;
+    }
+    .prd-empty p { margin-bottom: 16px; }
+
+    #prdResults.is-loading { opacity: .55; pointer-events: none; transition: opacity .15s ease; }
+
+    @media (max-width: 767px) {
+        .prd-toolbar-actions { width: 100%; }
+        .prd-dept-filters { width: 100%; }
+        .prd-dept-filters .btn { flex: 1; }
+    }
+</style>
+@endsection
+
+@section('scripts')
+<script>
+(function () {
+    const resultsEl = document.getElementById('prdResults');
+    const searchInput = document.getElementById('prdSearchInput');
+    const clearBtn = document.getElementById('prdSearchClear');
+    const spinner = document.getElementById('prdSearchSpinner');
+    const baseUrl = resultsEl?.dataset.baseUrl || window.location.pathname;
+
+    let viewMode = @json($viewMode);
+    let deptFilter = 'all';
+    let debounceTimer = null;
+    let abortController = null;
+    let requestSeq = 0;
+
+    function syncUrl(search) {
+        const params = new URLSearchParams();
+        if (search) params.set('search', search);
+        if (viewMode === 'list') params.set('view', 'list');
+        const qs = params.toString();
+        window.history.replaceState({}, '', qs ? (baseUrl + '?' + qs) : baseUrl);
+    }
+
+    function setLoading(on) {
+        resultsEl?.classList.toggle('is-loading', on);
+        spinner?.classList.toggle('d-none', !on);
+    }
+
+    function applyDeptFilter() {
+        document.querySelectorAll('#prdResults .product-row').forEach(function (row) {
+            const ok = deptFilter === 'all' || row.dataset.dept === deptFilter;
+            row.style.display = ok ? '' : 'none';
         });
     }
 
-    function setView(view) {
-        currentView = view;
-        localStorage.setItem('storekeeperProductsView', view);
+    function bindResultActions() {
+        const clearFilters = document.getElementById('prdClearFiltersBtn');
+        if (clearFilters) {
+            clearFilters.addEventListener('click', function () {
+                deptFilter = 'all';
+                document.querySelectorAll('#deptFilters [data-filter]').forEach(function (b) {
+                    b.classList.toggle('active', b.dataset.filter === 'all');
+                });
+                if (searchInput) searchInput.value = '';
+                clearBtn?.classList.add('d-none');
+                fetchResults('');
+            });
+        }
+        applyDeptFilter();
+        setViewModeUi();
+    }
 
+    function setViewModeUi() {
         const grid = document.getElementById('productsGrid');
         const list = document.getElementById('productsList');
-        if (!grid || !list) return;
-
-        if (view === 'grid') {
-            grid.style.display = 'grid';
-            list.style.display = 'none';
-        } else {
-            grid.style.display = 'none';
-            list.style.display = 'block';
-        }
-
-        document.querySelectorAll('#viewToggle [data-view]').forEach(btn => {
-            btn.classList.toggle('active', btn.dataset.view === view);
+        if (grid) grid.classList.toggle('d-none', viewMode === 'list');
+        if (list) list.classList.toggle('d-none', viewMode !== 'list');
+        document.querySelectorAll('#viewToggle [data-view]').forEach(function (btn) {
+            btn.classList.toggle('active', btn.dataset.view === viewMode);
         });
     }
 
-    document.getElementById('productSearch')?.addEventListener('input', applyFilters);
+    function fetchResults(search, pageUrl) {
+        if (!resultsEl) return;
+        const seq = ++requestSeq;
+        if (abortController) abortController.abort();
+        abortController = new AbortController();
 
-    document.querySelectorAll('#deptFilters [data-filter]').forEach(btn => {
+        let url;
+        if (pageUrl) {
+            url = new URL(pageUrl, window.location.origin);
+            url.searchParams.set('partial', '1');
+            if (viewMode === 'list') url.searchParams.set('view', 'list');
+            else url.searchParams.delete('view');
+        } else {
+            url = new URL(baseUrl, window.location.origin);
+            if (search) url.searchParams.set('search', search);
+            if (viewMode === 'list') url.searchParams.set('view', 'list');
+            url.searchParams.set('partial', '1');
+        }
+
+        setLoading(true);
+        fetch(url.toString(), {
+            headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'text/html',
+            },
+            signal: abortController.signal,
+            credentials: 'same-origin',
+        })
+        .then(function (res) {
+            if (!res.ok) throw new Error('Search failed');
+            return res.text();
+        })
+        .then(function (html) {
+            if (seq !== requestSeq) return;
+            resultsEl.innerHTML = html;
+            syncUrl((searchInput?.value || '').trim());
+            bindResultActions();
+        })
+        .catch(function (err) {
+            if (err.name === 'AbortError') return;
+            console.error(err);
+        })
+        .finally(function () {
+            if (seq === requestSeq) setLoading(false);
+        });
+    }
+
+    function onSearchInput() {
+        const value = (searchInput?.value || '').trim();
+        clearBtn?.classList.toggle('d-none', !value);
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(function () {
+            fetchResults(value);
+        }, 280);
+    }
+
+    if (searchInput) {
+        searchInput.addEventListener('input', onSearchInput);
+        searchInput.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                clearTimeout(debounceTimer);
+                fetchResults((searchInput.value || '').trim());
+            }
+        });
+    }
+
+    clearBtn?.addEventListener('click', function () {
+        if (!searchInput) return;
+        searchInput.value = '';
+        clearBtn.classList.add('d-none');
+        searchInput.focus();
+        fetchResults('');
+    });
+
+    document.querySelectorAll('#deptFilters [data-filter]').forEach(function (btn) {
         btn.addEventListener('click', function () {
-            document.querySelectorAll('#deptFilters [data-filter]').forEach(b => b.classList.remove('active'));
-            this.classList.add('active');
-            currentFilter = this.dataset.filter;
-            applyFilters();
+            document.querySelectorAll('#deptFilters [data-filter]').forEach(function (b) {
+                b.classList.remove('active');
+            });
+            btn.classList.add('active');
+            deptFilter = btn.dataset.filter || 'all';
+            applyDeptFilter();
         });
     });
 
-    document.querySelectorAll('#viewToggle [data-view]').forEach(btn => {
+    document.querySelectorAll('#viewToggle [data-view]').forEach(function (btn) {
         btn.addEventListener('click', function () {
-            setView(this.dataset.view);
+            viewMode = btn.dataset.view || 'grid';
+            localStorage.setItem('storekeeperProductsView', viewMode);
+            setViewModeUi();
+            syncUrl((searchInput?.value || '').trim());
         });
     });
 
-    setView(currentView);
+    resultsEl?.addEventListener('click', function (e) {
+        const link = e.target.closest('.prd-pagination a');
+        if (!link) return;
+        e.preventDefault();
+        fetchResults((searchInput?.value || '').trim(), link.href);
+    });
+
+    const savedView = localStorage.getItem('storekeeperProductsView');
+    if (savedView === 'list' || savedView === 'grid') {
+        viewMode = savedView;
+        setViewModeUi();
+    }
+
+    bindResultActions();
+})();
 </script>
 @endsection

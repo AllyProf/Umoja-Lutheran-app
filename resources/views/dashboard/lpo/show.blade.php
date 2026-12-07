@@ -87,10 +87,9 @@
                             <i class="fa fa-edit"></i>
                             {{ $lpo->status === 'rejected' ? 'Revise Items' : 'Edit Items' }}
                         </a>
-                        <form action="{{ route('lpo.send', $lpo->id) }}" method="POST"
-                            onsubmit="return confirm('Send this budget to the accountant for review?');">
+                        <form action="{{ route('lpo.send', $lpo->id) }}" method="POST" id="sendToAccountantForm">
                             @csrf
-                            <button type="submit" class="btn btn-success btn-block">
+                            <button type="button" class="btn btn-success btn-block" id="sendToAccountantBtn">
                                 <i class="fa fa-paper-plane"></i>
                                 {{ $lpo->status === 'rejected' ? 'Resend to Accountant' : 'Send to Accountant' }}
                             </button>
@@ -166,9 +165,7 @@
                         <thead>
                             <tr>
                                 <th>Item Name</th>
-                                <th class="text-center">Budgeted</th>
-                                <th class="text-center">Ordered (PO)</th>
-                                <th class="text-center">Balance Qty</th>
+                                <th class="text-right">Budget Amount</th>
                                 <th class="text-right">Amount Spent</th>
                                 <th class="text-right text-success">Balance (TZS)</th>
                             </tr>
@@ -177,12 +174,8 @@
                             @foreach($lpo->items as $index => $item)
                                 <tr>
                                     <td><strong>{{ $item->item_name }}</strong></td>
-                                    <td class="text-center">{{ number_format($item->quantity, 2) }} {{ $item->unit }}</td>
-                                    <td class="text-center font-weight-bold text-primary">
-                                        {{ number_format($item->qty_ordered, 2) }} {{ $item->unit }}
-                                    </td>
-                                    <td class="text-center font-weight-bold {{ $item->qty_remaining > 0 ? 'text-success' : 'text-danger' }}">
-                                        {{ number_format($item->qty_remaining, 2) }} {{ $item->unit }}
+                                    <td class="text-right">
+                                        {{ number_format($item->total_price, 2) }} TZS
                                     </td>
                                     <td class="text-right font-weight-bold text-primary">
                                         {{ number_format($item->actual_spent_amount, 2) }} TZS
@@ -195,7 +188,7 @@
                         </tbody>
                         <tfoot>
                             <tr class="font-weight-bold bg-light h5">
-                                <td colspan="3" class="text-right">REMAINING FINANCIAL BALANCE:</td>
+                                <td class="text-right">REMAINING FINANCIAL BALANCE:</td>
                                 <td colspan="3" class="text-success text-right text-dark">{{ number_format($lpo->remaining_balance, 2) }} TZS</td>
                             </tr>
                         </tfoot>
@@ -340,4 +333,27 @@
             </form>
         </div>
     </div>
+@endsection
+
+@section('scripts')
+<script>
+document.getElementById('sendToAccountantBtn')?.addEventListener('click', function () {
+    const form = document.getElementById('sendToAccountantForm');
+    if (!form) return;
+
+    const isResend = @json($lpo->status === 'rejected');
+    confirmAction(
+        isResend
+            ? 'This revised budget will be resent to the accountant for review.'
+            : 'Send this budget to the accountant for review?',
+        isResend ? 'Resend to Accountant?' : 'Send to Accountant?',
+        isResend ? 'Yes, resend' : 'Yes, send',
+        'Cancel'
+    ).then(function (result) {
+        if (result.isConfirmed) {
+            form.submit();
+        }
+    });
+});
+</script>
 @endsection

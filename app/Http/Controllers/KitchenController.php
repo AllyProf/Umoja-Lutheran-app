@@ -47,9 +47,18 @@ class KitchenController extends Controller
             ->paginate(10)
             ->appends($request->query());
 
-        // Add hasPurchasedItems flag to each list
+        // Add hasPurchasedItems / already-received flags to each list
         foreach ($shoppingLists as $list) {
             $list->hasPurchasedItems = $list->items->where('is_purchased', true)->where('is_found', true)->isNotEmpty();
+            $list->hasStockReceipts = \App\Models\StockReceipt::where('notes', 'like', 'Received from purchase list #' . $list->id . '%')->exists();
+            if ($list->hasStockReceipts && in_array($list->status, ['ready_for_purchase', 'purchased'], true)) {
+                $list->status = 'completed';
+            }
+        }
+
+        $role = strtolower(Auth::guard('staff')->user()->role ?? '');
+        if ($role === 'storekeeper') {
+            return view('dashboard.storekeeper.shopping-lists-index', compact('shoppingLists'));
         }
 
         return view('admin.restaurants.shopping_list.index', compact('shoppingLists'));
@@ -97,6 +106,7 @@ class KitchenController extends Controller
                 'sent_to_accountant',
                 'sent_to_manager',
                 'verified_by_manager',
+                'funds_disbursed',
             ])
             ->with(['items.productVariant.product'])
             ->latest()
@@ -122,14 +132,27 @@ class KitchenController extends Controller
             'items.*.quantity' => 'required|numeric|min:0',
         ]);
 
+        // Calculate total estimated cost
+        $totalEstimatedCost = 0;
+        foreach ($request->items as $itemData) {
+            $totalEstimatedCost += (float) ($itemData['estimated_price'] ?? 0);
+        }
+
+        // Block lists that exceed remaining LPO budget
+        if ($request->filled('lpo_id')) {
+            $lpo = \App\Models\LocalPurchaseOrder::with('items')->find($request->lpo_id);
+            if ($lpo) {
+                $remaining = (float) $lpo->remaining_balance;
+                if ($totalEstimatedCost > $remaining + 0.009) {
+                    return back()
+                        ->withInput()
+                        ->with('error', 'Purchase list total (' . number_format($totalEstimatedCost, 0) . ' TZS) exceeds LPO #' . $lpo->id . ' remaining budget (' . number_format($remaining, 0) . ' TZS). Reduce quantities or prices.');
+                }
+            }
+        }
+
         DB::beginTransaction();
         try {
-            // Calculate total estimated cost
-            $totalEstimatedCost = 0;
-            foreach ($request->items as $itemData) {
-                $totalEstimatedCost += ($itemData['estimated_price'] ?? 0);
-            }
-
             $list = ShoppingList::create([
                 'name' => $request->name,
                 'lpo_id' => $request->lpo_id,
@@ -782,11 +805,18 @@ class KitchenController extends Controller
             $packageUnits = ProductVariant::getPackageUnits();
             $unitsList = "'" . implode("','", $packageUnits) . "'";
 
-            // 2. Total Received from Shopping List Purchases
+            // 2. Shopping-list purchases not already posted as stock receipts
             $shoppingListReceived = DB::table('shopping_list_items')
                 ->join('product_variants', 'shopping_list_items.product_variant_id', '=', 'product_variants.id')
                 ->where('shopping_list_items.product_id', $product->id)
                 ->where('shopping_list_items.is_purchased', true)
+                ->whereNotExists(function ($q) {
+                    $q->select(DB::raw(1))
+                        ->from('stock_receipts')
+                        ->whereColumn('stock_receipts.product_variant_id', 'shopping_list_items.product_variant_id')
+                        ->whereRaw("stock_receipts.notes LIKE CONCAT('%purchase list #', shopping_list_items.shopping_list_id, '%')")
+                        ->whereRaw("stock_receipts.notes LIKE CONCAT('%item #', shopping_list_items.id, '%')");
+                })
                 ->sum(DB::raw("CASE WHEN LOWER(unit) IN ($unitsList) THEN purchased_quantity * product_variants.items_per_package ELSE purchased_quantity END"));
 
             $totalReceived = (float) $receiptsReceived + (float) $shoppingListReceived;

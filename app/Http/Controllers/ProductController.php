@@ -34,17 +34,20 @@ class ProductController extends Controller
         }
 
         // Filter by category
-        if ($request->has('category')) {
+        if ($request->filled('category')) {
             $query->where('category', $request->category);
         }
 
-        // Search
-        if ($request->has('search')) {
-            $search = $request->search;
+        // Search (name, brand, description, variant)
+        if ($request->filled('search')) {
+            $search = trim((string) $request->search);
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'LIKE', "%{$search}%")
                     ->orWhere('brand_or_type', 'LIKE', "%{$search}%")
-                    ->orWhere('description', 'LIKE', "%{$search}%");
+                    ->orWhere('description', 'LIKE', "%{$search}%")
+                    ->orWhereHas('variants', function ($vq) use ($search) {
+                        $vq->where('variant_name', 'LIKE', "%{$search}%");
+                    });
             });
         }
 
@@ -81,8 +84,17 @@ class ProductController extends Controller
             'active' => $activeItems
         ];
 
+        $viewMode = $request->get('view') === 'list' ? 'list' : 'grid';
+
+        if ($role === 'storekeeper' && ($request->ajax() || $request->boolean('partial'))) {
+            return response()->view('dashboard.storekeeper.products.partials.results', [
+                'products' => $products,
+                'viewMode' => $viewMode,
+            ]);
+        }
+
         if ($role === 'storekeeper') {
-            return view('dashboard.storekeeper.products.index', compact('products', 'role', 'summaryStats'));
+            return view('dashboard.storekeeper.products.index', compact('products', 'role', 'summaryStats', 'viewMode'));
         }
 
         return view('dashboard.products-list', compact('products', 'role', 'summaryStats'));

@@ -53,6 +53,13 @@ class AdminController extends Controller
                     ->join('products', 'shopping_list_items.product_id', '=', 'products.id')
                     ->where('shopping_list_items.product_variant_id', $variant->id)
                     ->where('shopping_list_items.is_purchased', true)
+                    ->whereNotExists(function ($q) {
+                        $q->select(DB::raw(1))
+                            ->from('stock_receipts')
+                            ->whereColumn('stock_receipts.product_variant_id', 'shopping_list_items.product_variant_id')
+                            ->whereRaw("stock_receipts.notes LIKE CONCAT('%purchase list #', shopping_list_items.shopping_list_id, '%')")
+                            ->whereRaw("stock_receipts.notes LIKE CONCAT('%item #', shopping_list_items.id, '%')");
+                    })
                     ->sum(DB::raw("CASE 
                         WHEN (received_quantity_kg > 0) THEN received_quantity_kg 
                         WHEN LOWER(unit) IN ($unitsList) AND (products.category != 'food' OR products.category IS NULL) THEN purchased_quantity * product_variants.items_per_package 

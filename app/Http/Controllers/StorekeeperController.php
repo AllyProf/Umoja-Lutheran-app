@@ -104,23 +104,29 @@ class StorekeeperController extends Controller
     {
         $query = Product::with(['variants']);
 
-        if ($request->has('search')) {
-            $search = $request->search;
-            $query->where('name', 'LIKE', "%{$search}%")
-                ->orWhere('category', 'LIKE', "%{$search}%");
+        if ($request->filled('search')) {
+            $search = trim((string) $request->search);
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'LIKE', "%{$search}%")
+                    ->orWhere('category', 'LIKE', "%{$search}%")
+                    ->orWhereHas('variants', function ($vq) use ($search) {
+                        $vq->where('variant_name', 'LIKE', "%{$search}%");
+                    });
+            });
         }
 
-        if ($request->has('category')) {
+        if ($request->filled('category')) {
             $query->where('category', $request->category);
         }
 
-        $products = $query->paginate(20);
+        $products = $query->orderBy('name')->paginate(24)->appends($request->only(['search', 'category', 'view']));
+
+        $packageUnits = ProductVariant::getPackageUnits();
+        $unitsList = "'" . implode("','", $packageUnits) . "'";
 
         // Calculate stock for each variant of these products
         foreach ($products as $product) {
             foreach ($product->variants as $variant) {
-                $packageUnits = ProductVariant::getPackageUnits();
-                $unitsList = "'" . implode("','", $packageUnits) . "'";
 
                 // 1. Total In (Receipts + Shopping List)
                 $receiptsIn = DB::table('stock_receipts')
@@ -134,6 +140,13 @@ class StorekeeperController extends Controller
                     ->join('products', 'shopping_list_items.product_id', '=', 'products.id')
                     ->where('shopping_list_items.product_variant_id', $variant->id)
                     ->where('shopping_list_items.is_purchased', true)
+                    ->whereNotExists(function ($q) {
+                        $q->select(DB::raw(1))
+                            ->from('stock_receipts')
+                            ->whereColumn('stock_receipts.product_variant_id', 'shopping_list_items.product_variant_id')
+                            ->whereRaw("stock_receipts.notes LIKE CONCAT('%purchase list #', shopping_list_items.shopping_list_id, '%')")
+                            ->whereRaw("stock_receipts.notes LIKE CONCAT('%item #', shopping_list_items.id, '%')");
+                    })
                     ->sum(DB::raw("CASE 
                         WHEN (received_quantity_kg > 0) THEN received_quantity_kg 
                         WHEN LOWER(unit) IN ($unitsList) AND (products.category != 'food' OR products.category IS NULL) THEN purchased_quantity * product_variants.items_per_package 
@@ -168,7 +181,6 @@ class StorekeeperController extends Controller
         $lowStockCount = 0;
         foreach (Product::with('variants')->get() as $product) {
             foreach ($product->variants as $variant) {
-                // Calculate stock (reusing logic or simplified)
                 $receiptsIn = DB::table('stock_receipts')
                     ->where('product_variant_id', $variant->id)
                     ->join('product_variants', 'stock_receipts.product_variant_id', '=', 'product_variants.id')
@@ -176,10 +188,17 @@ class StorekeeperController extends Controller
                     ->sum(DB::raw('CASE WHEN products.category = "food" THEN quantity_received_packages ELSE (quantity_received_packages * product_variants.items_per_package) END'));
 
                 $shoppingIn = DB::table('shopping_list_items')
-                    ->where('product_variant_id', $variant->id)
-                    ->where('is_purchased', true)
+                    ->where('shopping_list_items.product_variant_id', $variant->id)
+                    ->where('shopping_list_items.is_purchased', true)
                     ->join('product_variants', 'shopping_list_items.product_variant_id', '=', 'product_variants.id')
                     ->join('products', 'shopping_list_items.product_id', '=', 'products.id')
+                    ->whereNotExists(function ($q) {
+                        $q->select(DB::raw(1))
+                            ->from('stock_receipts')
+                            ->whereColumn('stock_receipts.product_variant_id', 'shopping_list_items.product_variant_id')
+                            ->whereRaw("stock_receipts.notes LIKE CONCAT('%purchase list #', shopping_list_items.shopping_list_id, '%')")
+                            ->whereRaw("stock_receipts.notes LIKE CONCAT('%item #', shopping_list_items.id, '%')");
+                    })
                     ->sum(DB::raw("CASE 
                         WHEN (received_quantity_kg > 0) THEN received_quantity_kg 
                         WHEN LOWER(unit) IN ($unitsList) AND (products.category != 'food' OR products.category IS NULL) THEN purchased_quantity * product_variants.items_per_package 
@@ -204,7 +223,23 @@ class StorekeeperController extends Controller
                 }
             }
         }
-        return view('dashboard.storekeeper.inventory', compact('products', 'categories', 'totalItems', 'lowStockCount'));
+
+        $viewMode = $request->get('view') === 'list' ? 'list' : 'grid';
+
+        if ($request->ajax() || $request->boolean('partial')) {
+            return response()->view('dashboard.storekeeper.partials.inventory-results', [
+                'products' => $products,
+                'viewMode' => $viewMode,
+            ]);
+        }
+
+        return view('dashboard.storekeeper.inventory', compact(
+            'products',
+            'categories',
+            'totalItems',
+            'lowStockCount',
+            'viewMode'
+        ));
     }
 
     /**

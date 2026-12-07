@@ -64,10 +64,22 @@ class StockReceiptController extends Controller
             });
         }
 
-        $stockReceipts = $query->orderBy('received_date', 'desc')->paginate(20);
+        $stockReceipts = $query->orderBy('received_date', 'desc')->orderByDesc('id')->paginate(20)->withQueryString();
 
         $type = $request->type;
-        return view('dashboard.stock-receipts-list', compact('stockReceipts', 'role', 'type'));
+        $stats = [
+            'today' => StockReceipt::whereDate('received_date', today())->count(),
+            'month' => StockReceipt::whereYear('received_date', now()->year)
+                ->whereMonth('received_date', now()->month)
+                ->count(),
+            'total' => StockReceipt::count(),
+        ];
+
+        if ($role === 'storekeeper') {
+            return view('dashboard.storekeeper.stock-receipts-index', compact('stockReceipts', 'role', 'type', 'stats'));
+        }
+
+        return view('dashboard.stock-receipts-list', compact('stockReceipts', 'role', 'type', 'stats'));
     }
 
     /**
@@ -178,14 +190,33 @@ class StockReceiptController extends Controller
                 ], 422);
             }
 
-            $items = $list->items->map(function (ShoppingListItem $item) {
-                $variant = $item->product_variant;
+            $receiptQtyByItem = StockReceipt::query()
+                ->where('notes', 'like', 'Received from purchase list #' . $list->id . ' · item #%')
+                ->get(['notes', 'quantity_received_packages'])
+                ->reduce(function (array $carry, StockReceipt $receipt) {
+                    if (preg_match('/item #(\d+)/', (string) $receipt->notes, $m)) {
+                        $itemId = (int) $m[1];
+                        $carry[$itemId] = ($carry[$itemId] ?? 0) + (float) $receipt->quantity_received_packages;
+                    }
+                    return $carry;
+                }, []);
+
+            $items = $list->items->map(function (ShoppingListItem $item) use ($receiptQtyByItem) {
+                $variant = $item->productVariant ?: $item->product_variant;
                 $product = $variant?->product ?? $item->product;
                 $unit = $item->unit
                     ?: ($variant->receiving_unit ?? $variant->purchasing_unit ?? 'pcs');
                 $ordered = (float) ($item->quantity ?? 0);
                 $purchased = (float) ($item->purchased_quantity ?? 0);
-                $buying = (float) ($item->unit_price ?: $item->estimated_price ?: ($variant->buying_price ?? 0));
+                $fromReceipts = (float) ($receiptQtyByItem[$item->id] ?? 0);
+                // Prefer receipt posts (authoritative store stock) over market purchased_quantity
+                $already = max($purchased, $fromReceipts);
+                $remaining = max(0, $ordered - $already);
+                // estimated_price on shopping list is LINE total (qty × unit price)
+                $orderedQty = $ordered > 0 ? $ordered : 1;
+                $lineEst = (float) ($item->estimated_price ?? 0);
+                $unitFromLine = $lineEst > 0 ? ($lineEst / $orderedQty) : 0;
+                $buying = (float) ($item->unit_price ?: $unitFromLine ?: ($variant->buying_price ?? 0));
                 $selling = (float) ($variant->selling_price_per_pic ?? 0);
 
                 return [
@@ -198,11 +229,11 @@ class StockReceiptController extends Controller
                     'supplier_id' => $product->supplier_id ?? null,
                     'unit' => $unit,
                     'ordered_qty' => $ordered,
-                    'already_qty' => $purchased,
-                    'suggested_qty' => $purchased > 0 ? $purchased : $ordered,
+                    'already_qty' => $already,
+                    'suggested_qty' => $remaining > 0 ? $remaining : 0,
                     'buying_price' => $buying,
                     'selling_price' => $selling > 0 ? $selling : $buying,
-                    'can_receive' => (bool) $variant,
+                    'can_receive' => (bool) $variant && $remaining > 0,
                 ];
             })->values();
 
@@ -228,12 +259,20 @@ class StockReceiptController extends Controller
             ], 422);
         }
 
-        $items = $lpo->items->map(function (LocalPurchaseOrderItem $item) {
+        // Quantities already received via purchase lists linked to this LPO
+        // (so LPO receive only offers the remaining balance)
+        $receivedViaLists = $this->receivedQtyByVariantForLpo((int) $lpo->id);
+
+        $items = $lpo->items->map(function (LocalPurchaseOrderItem $item) use ($receivedViaLists) {
             $variant = $item->productVariant;
             $product = $variant?->product;
             $rawReceived = (float) ($item->getAttributes()['qty_received'] ?? 0);
+            $variantId = (int) ($variant->id ?? $item->product_variant_id ?? 0);
+            $viaLists = (float) ($receivedViaLists[$variantId] ?? 0);
+            // Effective already-received = max(LPO column, purchase-list receipts) to avoid double-subtract
+            $already = max($rawReceived, $viaLists);
             $ordered = (float) ($item->quantity ?? 0);
-            $remaining = max(0, $ordered - $rawReceived);
+            $remaining = max(0, $ordered - $already);
             $buying = (float) ($item->unit_price ?? ($variant->buying_price ?? 0));
             $selling = (float) ($variant->selling_price_per_pic ?? 0);
 
@@ -247,11 +286,11 @@ class StockReceiptController extends Controller
                 'supplier_id' => $product->supplier_id ?? null,
                 'unit' => $item->unit ?: ($variant->purchasing_unit ?? $variant->receiving_unit ?? 'pcs'),
                 'ordered_qty' => $ordered,
-                'already_qty' => $rawReceived,
-                'suggested_qty' => $remaining > 0 ? $remaining : $ordered,
+                'already_qty' => $already,
+                'suggested_qty' => $remaining,
                 'buying_price' => $buying,
                 'selling_price' => $selling > 0 ? $selling : $buying,
-                'can_receive' => (bool) $variant,
+                'can_receive' => (bool) $variant && $remaining > 0,
             ];
         })->values();
 
@@ -312,6 +351,9 @@ class StockReceiptController extends Controller
             $notePrefix = $validated['source'] === 'purchase_list'
                 ? 'Received from purchase list #' . $validated['source_id']
                 : 'Received from LPO #' . $validated['source_id'];
+            $viaListsCache = $validated['source'] === 'lpo'
+                ? $this->receivedQtyByVariantForLpo((int) $validated['source_id'])
+                : [];
 
             foreach ($validated['items'] as $row) {
                 $qty = (float) ($row['qty'] ?? 0);
@@ -324,11 +366,32 @@ class StockReceiptController extends Controller
                         ->where('shopping_list_id', $validated['source_id'])
                         ->findOrFail($row['id']);
 
-                    $variant = $listItem->product_variant;
+                    // Use relationship / explicit ID — never fuzzy name matching for stock posts
+                    $variant = $listItem->productVariant
+                        ?: ($listItem->product_variant_id
+                            ? ProductVariant::with('product')->find($listItem->product_variant_id)
+                            : null);
                     if (!$variant) {
                         continue;
                     }
                     $product = $variant->product;
+                    if (!$product) {
+                        continue;
+                    }
+
+                    // Cap at remaining list qty (ordered − already receipted)
+                    $ordered = (float) ($listItem->quantity ?? 0);
+                    $alreadyReceipted = (float) StockReceipt::query()
+                        ->where('notes', 'like', 'Received from purchase list #' . $validated['source_id'] . ' · item #' . $listItem->id)
+                        ->sum('quantity_received_packages');
+                    $remaining = max(0, $ordered - $alreadyReceipted);
+                    if ($remaining <= 0) {
+                        continue;
+                    }
+                    if ($qty > $remaining) {
+                        $qty = $remaining;
+                    }
+
                     $buying = (float) ($row['buying_price'] ?? $listItem->unit_price ?? $variant->buying_price ?? 0);
                     $selling = (float) ($row['selling_price'] ?? $variant->selling_price_per_pic ?? $buying);
 
@@ -346,17 +409,23 @@ class StockReceiptController extends Controller
                         'received_by' => $receivedBy,
                     ]);
 
-                    // Keep purchase list qty in sync when storekeeper receives goods
-                    if (!(float) $listItem->purchased_quantity) {
-                        $listItem->purchased_quantity = $qty;
-                        $listItem->is_purchased = true;
-                        $listItem->is_found = true;
-                        if (!$listItem->unit_price && $buying > 0) {
-                            $listItem->unit_price = $buying;
-                            $listItem->purchased_cost = $buying * $qty;
-                        }
-                        $listItem->save();
+                    // Workflow only: mark received. Do NOT set purchased_quantity —
+                    // inventory already counts stock_receipts; setting it would double stock.
+                    $listItem->is_purchased = true;
+                    $listItem->is_found = true;
+                    if (!$listItem->unit_price && $buying > 0) {
+                        $listItem->unit_price = $buying;
                     }
+                    $listItem->save();
+
+                    // If this list is tied to an LPO, consume that LPO budget line
+                    // so the remaining LPO items are not received again into store.
+                    $this->syncLpoReceivedFromPurchaseListItem(
+                        (int) $validated['source_id'],
+                        (int) $variant->id,
+                        $qty,
+                        $buying
+                    );
 
                     $receivedCount++;
                     continue;
@@ -371,6 +440,22 @@ class StockReceiptController extends Controller
                     continue;
                 }
                 $product = $variant->product;
+                if (!$product) {
+                    continue;
+                }
+
+                // Cap at remaining budget (LPO column + already received via purchase lists)
+                $ordered = (float) ($lpoItem->quantity ?? 0);
+                $rawReceived = (float) ($lpoItem->getAttributes()['qty_received'] ?? 0);
+                $already = max($rawReceived, (float) ($viaListsCache[(int) $variant->id] ?? 0));
+                $remaining = max(0, $ordered - $already);
+                if ($remaining <= 0) {
+                    continue;
+                }
+                if ($qty > $remaining) {
+                    $qty = $remaining;
+                }
+
                 $buying = (float) ($row['buying_price'] ?? $lpoItem->unit_price ?? $variant->buying_price ?? 0);
                 $selling = (float) ($row['selling_price'] ?? $variant->selling_price_per_pic ?? $buying);
 
@@ -404,6 +489,22 @@ class StockReceiptController extends Controller
                 ], 422);
             }
 
+            // Mark purchase list as received/completed once stock has been posted
+            if ($validated['source'] === 'purchase_list') {
+                $list = ShoppingList::with('items')->find($validated['source_id']);
+                if ($list) {
+                    $actualCost = (float) StockReceipt::query()
+                        ->where('notes', 'like', 'Received from purchase list #' . $list->id . ' ·%')
+                        ->selectRaw('COALESCE(SUM(quantity_received_packages * buying_price_per_bottle), 0) as total')
+                        ->value('total');
+
+                    $list->update([
+                        'status' => 'completed',
+                        'total_actual_cost' => $actualCost > 0 ? $actualCost : ($list->total_actual_cost ?? $list->total_estimated_cost),
+                    ]);
+                }
+            }
+
             DB::commit();
 
             return response()->json([
@@ -417,6 +518,76 @@ class StockReceiptController extends Controller
                 'success' => false,
                 'message' => 'Could not save receipts: ' . $e->getMessage(),
             ], 500);
+        }
+    }
+
+    /**
+     * Qty already received into store for each variant via purchase lists linked to this LPO.
+     *
+     * @return array<int, float> product_variant_id => qty
+     */
+    protected function receivedQtyByVariantForLpo(int $lpoId): array
+    {
+        $listIds = ShoppingList::where('lpo_id', $lpoId)->pluck('id');
+        if ($listIds->isEmpty()) {
+            return [];
+        }
+
+        $totals = [];
+
+        // Stock receipts posted from those purchase lists
+        $receipts = StockReceipt::query()
+            ->where(function ($q) use ($listIds) {
+                foreach ($listIds as $listId) {
+                    $q->orWhere('notes', 'like', 'Received from purchase list #' . $listId . ' · item #%');
+                }
+            })
+            ->get(['product_variant_id', 'quantity_received_packages']);
+
+        foreach ($receipts as $receipt) {
+            $vid = (int) $receipt->product_variant_id;
+            if ($vid <= 0) {
+                continue;
+            }
+            $totals[$vid] = ($totals[$vid] ?? 0) + (float) $receipt->quantity_received_packages;
+        }
+
+        return $totals;
+    }
+
+    /**
+     * When goods are received from a purchase list that belongs to an LPO,
+     * track qty received and money spent against the LPO budget amount.
+     * LPO quantity is a placeholder (budget is amount-based) — do not cap spend by qty=1.
+     */
+    protected function syncLpoReceivedFromPurchaseListItem(
+        int $shoppingListId,
+        int $variantId,
+        float $qty,
+        float $buyingPrice
+    ): void {
+        if ($qty <= 0 || $variantId <= 0) {
+            return;
+        }
+
+        $list = ShoppingList::find($shoppingListId);
+        if (!$list || !$list->lpo_id) {
+            return;
+        }
+
+        $lpoItem = LocalPurchaseOrderItem::where('lpo_id', $list->lpo_id)
+            ->where('product_variant_id', $variantId)
+            ->first();
+
+        if (!$lpoItem) {
+            return;
+        }
+
+        $lpoItem->increment('qty_received', $qty);
+
+        $lineCost = $qty * $buyingPrice;
+        if ($lineCost > 0) {
+            LocalPurchaseOrder::where('id', $list->lpo_id)->increment('spent_amount', $lineCost);
         }
     }
 

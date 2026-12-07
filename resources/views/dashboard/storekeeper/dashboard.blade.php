@@ -19,77 +19,89 @@
 {{-- Snapshot --}}
 <div class="row sk-stat-row">
     <div class="col-6 col-md-3 mb-3">
-        <div class="sk-stat">
+        <a href="{{ route('storekeeper.products.index') }}" class="sk-stat">
             <div class="sk-stat-label">Products</div>
             <div class="sk-stat-value">{{ number_format($stats['total_items']) }}</div>
-            <a href="{{ route('storekeeper.products.index') }}" class="sk-stat-link">View products</a>
-        </div>
+        </a>
     </div>
     <div class="col-6 col-md-3 mb-3">
-        <div class="sk-stat {{ $stats['low_stock_alerts'] > 0 ? 'is-warn' : '' }}">
+        <a href="{{ route('storekeeper.inventory') }}" class="sk-stat {{ $stats['low_stock_alerts'] > 0 ? 'is-warn' : '' }}">
             <div class="sk-stat-label">Low stock</div>
             <div class="sk-stat-value">{{ number_format($stats['low_stock_alerts']) }}</div>
-            <a href="{{ route('storekeeper.inventory') }}" class="sk-stat-link">Check inventory</a>
-        </div>
+        </a>
     </div>
     <div class="col-6 col-md-3 mb-3">
-        <div class="sk-stat {{ $stats['approved_requests'] > 0 ? 'is-action' : '' }}">
+        <a href="{{ route('storekeeper.transfers.create') }}" class="sk-stat {{ $stats['approved_requests'] > 0 ? 'is-action' : '' }}">
             <div class="sk-stat-label">Ready to issue</div>
             <div class="sk-stat-value">{{ number_format($stats['approved_requests']) }}</div>
-            <a href="{{ route('storekeeper.transfers.create') }}" class="sk-stat-link">Distribute now</a>
-        </div>
+        </a>
     </div>
     <div class="col-6 col-md-3 mb-3">
-        <div class="sk-stat {{ $stats['ready_to_receive'] > 0 ? 'is-action' : '' }}">
+        <a href="{{ route('storekeeper.stock-receipts.create') }}" class="sk-stat {{ $stats['ready_to_receive'] > 0 ? 'is-action' : '' }}">
             <div class="sk-stat-label">Ready to receive</div>
             <div class="sk-stat-value">{{ number_format($stats['ready_to_receive']) }}</div>
-            <a href="{{ route('storekeeper.stock-receipts.create') }}" class="sk-stat-link">Receive stock</a>
-        </div>
+        </a>
     </div>
 </div>
 
 {{-- Main workflow --}}
-<div class="tile shadow-sm mb-4">
-    <h3 class="tile-title mb-3">What do you want to do?</h3>
+<div class="sk-actions-block mb-4">
+    <h3 class="sk-section-title">What do you want to do?</h3>
     <div class="row">
         <div class="col-md-4 mb-3">
-            <a href="{{ route('storekeeper.stock-receipts.create') }}" class="sk-action sk-action-receive">
-                <span class="sk-action-step">1</span>
-                <div>
-                    <strong>Receive stock</strong>
-                    <span>From approved purchase list or LPO</span>
-                </div>
-                <i class="fa fa-inbox"></i>
+            <a href="{{ route('storekeeper.stock-receipts.create') }}" class="sk-action">
+                <div class="sk-action-label">Receive stock</div>
+                <div class="sk-action-value">1</div>
+                <div class="sk-action-hint">From approved purchase list or LPO</div>
             </a>
         </div>
         <div class="col-md-4 mb-3">
-            <a href="{{ route('storekeeper.transfers.create') }}" class="sk-action sk-action-distribute">
-                <span class="sk-action-step">2</span>
-                <div>
-                    <strong>Distribute stock</strong>
-                    <span>Issue to Restaurant or Housekeeping</span>
-                </div>
-                <i class="fa fa-exchange"></i>
+            <a href="{{ route('storekeeper.transfers.create') }}" class="sk-action">
+                <div class="sk-action-label">Distribute stock</div>
+                <div class="sk-action-value">2</div>
+                <div class="sk-action-hint">Issue to Restaurant or Housekeeping</div>
             </a>
         </div>
         <div class="col-md-4 mb-3">
-            <a href="{{ route('storekeeper.products.create') }}" class="sk-action sk-action-product">
-                <span class="sk-action-step">+</span>
-                <div>
-                    <strong>Register product</strong>
-                    <span>Restaurant · Housekeeping · Shared</span>
-                </div>
-                <i class="fa fa-plus-circle"></i>
+            <a href="{{ route('storekeeper.products.create') }}" class="sk-action">
+                <div class="sk-action-label">Register product</div>
+                <div class="sk-action-value">+</div>
+                <div class="sk-action-hint">Restaurant · Housekeeping · Shared</div>
             </a>
         </div>
     </div>
 
-    <div class="sk-secondary-actions">
-        <a href="{{ route('storekeeper.shopping-list.create') }}"><i class="fa fa-shopping-basket"></i> New purchase list</a>
-        <a href="{{ route('storekeeper.inventory') }}"><i class="fa fa-cubes"></i> Main store stock</a>
-        <a href="{{ route('stock-requests.index') }}"><i class="fa fa-clipboard"></i> Department requests</a>
-        <a href="{{ route('lpo.index') }}"><i class="fa fa-file-text-o"></i> LPO budgets</a>
-        <a href="{{ route('storekeeper.purchase-requests.emergency') }}" class="text-danger"><i class="fa fa-ambulance"></i> Emergency purchase</a>
+    <div class="row sk-secondary-row">
+        <div class="col-6 col-md mb-3">
+            <a href="{{ route('storekeeper.shopping-list.create') }}" class="sk-mini">
+                <div class="sk-action-label">Purchase list</div>
+                <div class="sk-mini-value">New</div>
+            </a>
+        </div>
+        <div class="col-6 col-md mb-3">
+            <a href="{{ route('storekeeper.inventory') }}" class="sk-mini">
+                <div class="sk-action-label">Main store</div>
+                <div class="sk-mini-value">Stock</div>
+            </a>
+        </div>
+        <div class="col-6 col-md mb-3">
+            <a href="{{ route('stock-requests.index') }}" class="sk-mini">
+                <div class="sk-action-label">Department</div>
+                <div class="sk-mini-value">Requests</div>
+            </a>
+        </div>
+        <div class="col-6 col-md mb-3">
+            <a href="{{ route('lpo.index') }}" class="sk-mini">
+                <div class="sk-action-label">LPO</div>
+                <div class="sk-mini-value">Budgets</div>
+            </a>
+        </div>
+        <div class="col-6 col-md mb-3">
+            <a href="{{ route('storekeeper.purchase-requests.emergency') }}" class="sk-mini is-urgent">
+                <div class="sk-action-label">Emergency</div>
+                <div class="sk-mini-value">Purchase</div>
+            </a>
+        </div>
     </div>
 </div>
 
@@ -247,89 +259,105 @@
 @section('scripts')
 <style>
     .sk-stat-row { margin-top: 4px; }
+    a.sk-stat {
+        display: block;
+        text-decoration: none !important;
+        color: inherit;
+        transition: box-shadow .15s ease, transform .15s ease;
+    }
+    a.sk-stat:hover {
+        color: inherit;
+        box-shadow: 0 6px 18px rgba(16, 24, 40, .08);
+        transform: translateY(-1px);
+    }
     .sk-stat {
         background: #fff;
-        border: 1px solid #e8ecf3;
-        border-radius: 12px;
-        padding: 18px 16px 14px;
+        border: 1px solid #eeeeee;
+        border-top: 4px solid #8B0000;
+        border-radius: 0;
+        padding: 18px 20px 20px;
         height: 100%;
-        box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
+        box-shadow: none;
+        text-align: left;
     }
-    .sk-stat.is-warn { border-color: #f0c36d; background: #fffbeb; }
-    .sk-stat.is-action { border-color: #8eb4ff; background: #f5f8ff; }
+    .sk-stat.is-warn { border-top-color: #c47b00; }
+    .sk-stat.is-action { border-top-color: #8B0000; }
     .sk-stat-label {
-        font-size: .78rem;
+        font-size: .72rem;
         text-transform: uppercase;
-        letter-spacing: .04em;
-        color: #6c757d;
-        font-weight: 600;
-        margin-bottom: 4px;
+        letter-spacing: .06em;
+        color: #111;
+        font-weight: 700;
+        margin-bottom: 10px;
+        line-height: 1.3;
     }
     .sk-stat-value {
-        font-size: 1.85rem;
+        font-size: 1.75rem;
+        font-weight: 700;
+        line-height: 1;
+        color: #111;
+        margin: 0;
+    }
+
+    .sk-actions-block { margin-top: 4px; }
+    .sk-section-title {
+        font-size: .95rem;
+        font-weight: 700;
+        color: #111;
+        margin: 0 0 14px;
+        text-transform: uppercase;
+        letter-spacing: .04em;
+    }
+    a.sk-action,
+    a.sk-mini {
+        display: block;
+        background: #fff;
+        border: 1px solid #eeeeee;
+        border-top: 4px solid #8B0000;
+        border-radius: 0;
+        padding: 18px 20px 20px;
+        height: 100%;
+        text-align: left;
+        text-decoration: none !important;
+        color: inherit;
+        transition: box-shadow .15s ease, transform .15s ease;
+    }
+    a.sk-action:hover,
+    a.sk-mini:hover {
+        color: inherit;
+        box-shadow: 0 6px 18px rgba(16, 24, 40, .08);
+        transform: translateY(-1px);
+    }
+    .sk-action-label {
+        font-size: .72rem;
+        text-transform: uppercase;
+        letter-spacing: .06em;
+        color: #111;
+        font-weight: 700;
+        margin-bottom: 10px;
+        line-height: 1.3;
+    }
+    .sk-action-value {
+        font-size: 1.75rem;
+        font-weight: 700;
+        line-height: 1;
+        color: #111;
+        margin: 0 0 8px;
+    }
+    .sk-action-hint {
+        font-size: .82rem;
+        color: #666;
+        line-height: 1.35;
+    }
+    .sk-mini-value {
+        font-size: 1.15rem;
         font-weight: 700;
         line-height: 1.1;
-        color: #1f2937;
-        margin-bottom: 8px;
+        color: #111;
+        margin: 0;
     }
-    .sk-stat-link {
-        font-size: .85rem;
-        font-weight: 600;
-        color: #4e73df;
-    }
-
-    .sk-action {
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        padding: 18px 16px;
-        border-radius: 12px;
-        border: 1px solid #e3e6f0;
-        background: #f8f9fc;
-        color: inherit;
-        text-decoration: none !important;
-        height: 100%;
-        transition: border-color .15s, box-shadow .15s, transform .15s;
-    }
-    .sk-action:hover {
-        border-color: #4e73df;
-        box-shadow: 0 0 0 3px rgba(78,115,223,.12);
-        transform: translateY(-1px);
-        color: inherit;
-    }
-    .sk-action-step {
-        width: 36px;
-        height: 36px;
-        border-radius: 50%;
-        background: #4e73df;
-        color: #fff;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        font-weight: 700;
-        flex-shrink: 0;
-    }
-    .sk-action-distribute .sk-action-step { background: #1cc88a; }
-    .sk-action-product .sk-action-step { background: #f6c23e; color: #212529; }
-    .sk-action strong { display: block; font-size: 1.05rem; }
-    .sk-action span { display: block; font-size: .85rem; color: #6c757d; margin-top: 2px; }
-    .sk-action > .fa { margin-left: auto; font-size: 1.4rem; color: #adb5bd; }
-
-    .sk-secondary-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px 18px;
-        padding-top: 8px;
-        border-top: 1px solid #eef1f6;
-        margin-top: 4px;
-    }
-    .sk-secondary-actions a {
-        font-size: .9rem;
-        font-weight: 600;
-        color: #4e73df;
-        text-decoration: none;
-    }
-    .sk-secondary-actions a:hover { text-decoration: underline; }
+    a.sk-mini.is-urgent { border-top-color: #b00020; }
+    .sk-secondary-row { margin-top: 2px; }
 
     .sk-list-row {
         display: flex;

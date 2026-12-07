@@ -193,11 +193,20 @@ class ProductVariant extends Model
             ->where('stock_receipts.product_variant_id', $this->id)
             ->sum(\DB::raw('CASE WHEN products.category = "food" AND LOWER(product_variants.receiving_unit) NOT IN ("pic", "pcs", "piece", "pieces") THEN quantity_received_packages ELSE (quantity_received_packages * product_variants.items_per_package) END'));
 
+        // Only count purchase-list stock that was NOT already posted as a stock_receipt
+        // (receive-from-list creates receipts; counting purchased_quantity too would inflate store stock).
         $shoppingIn = \DB::table('shopping_list_items')
             ->join('product_variants', 'shopping_list_items.product_variant_id', '=', 'product_variants.id')
             ->join('products', 'shopping_list_items.product_id', '=', 'products.id')
             ->where('shopping_list_items.product_variant_id', $this->id)
             ->where('shopping_list_items.is_purchased', true)
+            ->whereNotExists(function ($q) {
+                $q->select(\DB::raw(1))
+                    ->from('stock_receipts')
+                    ->whereColumn('stock_receipts.product_variant_id', 'shopping_list_items.product_variant_id')
+                    ->whereRaw("stock_receipts.notes LIKE CONCAT('%purchase list #', shopping_list_items.shopping_list_id, '%')")
+                    ->whereRaw("stock_receipts.notes LIKE CONCAT('%item #', shopping_list_items.id, '%')");
+            })
             ->get();
 
         $totalShoppingIn = 0;

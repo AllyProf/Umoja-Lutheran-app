@@ -16,7 +16,7 @@ class LocalPurchaseOrderController extends Controller
     public function index(Request $request)
     {
         $role = strtolower(Auth::guard('staff')->user()->role ?? '');
-        $query = LocalPurchaseOrder::with(['storekeeper', 'accountant', 'manager']);
+        $query = LocalPurchaseOrder::with(['storekeeper', 'accountant', 'manager', 'items.productVariant']);
         $tab = $request->get('tab', in_array($role, ['accountant', 'manager', 'super_admin'], true) ? 'review' : 'all');
 
         if ($role === 'accountant') {
@@ -134,8 +134,10 @@ class LocalPurchaseOrderController extends Controller
         $request->validate([
             'items' => 'required|array|min:1',
             'items.*.item_name' => 'required|string',
-            'items.*.quantity' => 'required|numeric|min:0',
-            'items.*.unit_price' => 'required|numeric|min:0',
+            'items.*.product_variant_id' => 'nullable|integer',
+            'items.*.quantity' => 'nullable|numeric|min:0',
+            'items.*.unit' => 'nullable|string|max:50',
+            'items.*.unit_price' => 'nullable|numeric|min:0',
         ]);
 
         DB::beginTransaction();
@@ -144,22 +146,28 @@ class LocalPurchaseOrderController extends Controller
 
             $totalAmount = 0;
             foreach ($request->items as $itemData) {
-                if ((float) $itemData['quantity'] <= 0 && (float) $itemData['unit_price'] <= 0)
-                    continue;
-
-                $totalPrice = $itemData['quantity'] * $itemData['unit_price'];
                 $itemName = preg_replace('/\s*[\(\-·]\s*standard\s*\)?\s*$/i', '', (string) ($itemData['item_name'] ?? ''));
                 $itemName = trim(preg_replace('/\s+/', ' ', $itemName));
+                if ($itemName === '') {
+                    continue;
+                }
+
+                // Estimated amount on LPO is a TOTAL budget for the item (not unit price).
+                // Qty / unit price are filled later on the purchase list.
+                $budgetAmount = (float) ($itemData['unit_price'] ?? 0);
+                if ($budgetAmount < 0) {
+                    $budgetAmount = 0;
+                }
 
                 $lpo->items()->create([
                     'item_name' => $itemName,
                     'product_variant_id' => $itemData['product_variant_id'] ?? null,
-                    'quantity' => $itemData['quantity'],
+                    'quantity' => 1,
                     'unit' => $itemData['unit'] ?? null,
-                    'unit_price' => $itemData['unit_price'],
-                    'total_price' => $totalPrice,
+                    'unit_price' => $budgetAmount,
+                    'total_price' => $budgetAmount,
                 ]);
-                $totalAmount += $totalPrice;
+                $totalAmount += $budgetAmount;
             }
 
             $updates = [

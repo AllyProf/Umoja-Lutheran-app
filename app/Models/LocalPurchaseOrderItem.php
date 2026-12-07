@@ -31,15 +31,14 @@ class LocalPurchaseOrderItem extends Model
 
     public function getQtyOrderedAttribute()
     {
-        if (!$this->product_variant_id)
+        if (!$this->product_variant_id) {
             return 0;
+        }
 
-        // 1. Sum quantities from Weekly Orders linked to this LPO
         $weeklyQty = SupplierWeeklyOrderItem::whereHas('supplierWeeklyOrder', function ($query) {
             $query->where('lpo_id', $this->lpo_id);
         })->where('product_variant_id', $this->product_variant_id)->sum('quantity');
 
-        // 2. Sum quantities from Shopping Lists linked to this LPO
         $dailyQty = ShoppingListItem::whereHas('shoppingList', function ($query) {
             $query->where('lpo_id', $this->lpo_id);
         })->where('product_variant_id', $this->product_variant_id)->sum('quantity');
@@ -54,19 +53,16 @@ class LocalPurchaseOrderItem extends Model
 
     public function getQtyReceivedAttribute()
     {
-        // Direct receives into this LPO item (stock receipt / LPO receive form)
         $directReceived = (float) ($this->attributes['qty_received'] ?? 0);
 
         if (!$this->product_variant_id) {
             return $directReceived;
         }
 
-        // 1. Sum received quantities from Weekly Orders linked to this LPO
         $weeklyReceived = SupplierWeeklyOrderItem::whereHas('supplierWeeklyOrder', function ($query) {
             $query->where('lpo_id', $this->lpo_id);
         })->where('product_variant_id', $this->product_variant_id)->sum('qty_received');
 
-        // 2. Sum purchased quantities from Shopping Lists linked to this LPO
         $dailyReceived = ShoppingListItem::whereHas('shoppingList', function ($query) {
             $query->where('lpo_id', $this->lpo_id);
         })->where('product_variant_id', $this->product_variant_id)->where('is_found', true)->sum('purchased_quantity');
@@ -74,33 +70,77 @@ class LocalPurchaseOrderItem extends Model
         return (float) ($directReceived + $weeklyReceived + $dailyReceived);
     }
 
+    /**
+     * Real money spent against this LPO budget line.
+     * LPO unit_price/total_price = budget AMOUNT (not unit cost), so never multiply qty_received × unit_price.
+     */
     public function getActualSpentAmountAttribute()
     {
-        // Direct LPO receives: qty_received column × budget unit price
-        $directSpent = (float) ($this->attributes['qty_received'] ?? 0) * (float) ($this->unit_price ?? 0);
-
-        if (!$this->product_variant_id) {
-            return $directSpent;
+        $variantId = (int) ($this->product_variant_id ?? 0);
+        $lpoId = (int) $this->lpo_id;
+        if ($lpoId <= 0) {
+            return 0.0;
         }
 
-        // 1. Weekly Orders Spent (qty_received * unit_price)
-        $weeklySpent = SupplierWeeklyOrderItem::whereHas('supplierWeeklyOrder', function ($query) {
-            $query->where('lpo_id', $this->lpo_id);
-        })->where('product_variant_id', $this->product_variant_id)->get()->sum(function ($item) {
-            return (float) ($item->qty_received * $item->unit_price);
-        });
+        $spent = 0.0;
 
-        // 2. Shopping List Spent (purchased_cost)
-        $dailySpent = ShoppingListItem::whereHas('shoppingList', function ($query) {
-            $query->where('lpo_id', $this->lpo_id);
-        })->where('product_variant_id', $this->product_variant_id)->sum('purchased_cost');
+        // 1) Direct receives from this LPO
+        $spent += $this->sumReceiptSpend(
+            'Received from LPO #' . $lpoId . ' ·%',
+            $variantId
+        );
 
-        return (float) ($directSpent + $weeklySpent + $dailySpent);
+        // 2) Receives from purchase lists linked to this LPO
+        $listIds = ShoppingList::where('lpo_id', $lpoId)->pluck('id');
+        foreach ($listIds as $listId) {
+            $spent += $this->sumReceiptSpend(
+                'Received from purchase list #' . $listId . ' ·%',
+                $variantId
+            );
+        }
+
+        // 3) Weekly supplier orders
+        if ($variantId > 0) {
+            $weeklySpent = SupplierWeeklyOrderItem::whereHas('supplierWeeklyOrder', function ($query) use ($lpoId) {
+                $query->where('lpo_id', $lpoId);
+            })
+                ->where('product_variant_id', $variantId)
+                ->get()
+                ->sum(function ($item) {
+                    return (float) ($item->qty_received * $item->unit_price);
+                });
+            $spent += (float) $weeklySpent;
+        }
+
+        // 4) Fallback: shopping purchased_cost only if nothing received yet for this line
+        if ($spent <= 0 && $variantId > 0) {
+            $spent += (float) ShoppingListItem::whereHas('shoppingList', function ($query) use ($lpoId) {
+                $query->where('lpo_id', $lpoId);
+            })
+                ->where('product_variant_id', $variantId)
+                ->sum('purchased_cost');
+        }
+
+        return round((float) $spent, 2);
+    }
+
+    protected function sumReceiptSpend(string $notesLike, int $variantId): float
+    {
+        $query = StockReceipt::query()->where('notes', 'like', $notesLike);
+        if ($variantId > 0) {
+            $query->where('product_variant_id', $variantId);
+        }
+
+        $total = $query
+            ->selectRaw('COALESCE(SUM(quantity_received_packages * buying_price_per_bottle), 0) as total')
+            ->value('total');
+
+        return (float) $total;
     }
 
     public function getActualBalanceAttribute()
     {
-        return (float) ($this->total_price - $this->actual_spent_amount);
+        return (float) (($this->total_price ?? 0) - $this->actual_spent_amount);
     }
 
     public function getSpentAmountAttribute()

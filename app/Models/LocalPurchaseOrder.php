@@ -54,13 +54,25 @@ class LocalPurchaseOrder extends Model
         return $this->hasMany(ShoppingList::class, 'lpo_id');
     }
 
+    /**
+     * Real money spent against this LPO budget (from receipts / purchases).
+     * Do not use items.unit_price × qty — that field stores budget amount, not unit cost.
+     */
     public function getTotalSpentAmountAttribute()
     {
-        return $this->items->sum('spent_amount');
+        if ($this->relationLoaded('items')) {
+            return round((float) $this->items->sum(function ($item) {
+                return (float) $item->actual_spent_amount;
+            }), 2);
+        }
+
+        return round((float) $this->items()->get()->sum(function ($item) {
+            return (float) $item->actual_spent_amount;
+        }), 2);
     }
 
     public function getRemainingBalanceAttribute()
     {
-        return $this->total_amount - $this->total_spent_amount;
+        return round((float) $this->total_amount - (float) $this->total_spent_amount, 2);
     }
 }
