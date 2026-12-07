@@ -1540,7 +1540,7 @@ class BarKeeperController extends Controller
             'debt_collections_count' => $paidOrders->filter(fn ($o) => $o->wasPaidFromPriorDebt())->count(),
             'cancelled_count' => $cancelledOrders->count(),
             'cancelled_value' => (float) $cancelledOrders->sum('total_price_tsh'),
-            'items' => $this->mapShiftSaleItems($paidOrders),
+            'items' => $this->mapShiftSaleItems($paidOrders, 'other', true),
             'unpaid_guests' => $unpaidGuests,
             'cancelled_items' => $cancelledOrders->map(function ($order) {
                 return [
@@ -2596,10 +2596,20 @@ class BarKeeperController extends Controller
 
     /**
      * Line items for shift print/PDF report.
+     * When $aggregateFood is true, food dishes with the same name are collapsed
+     * into one row with summed quantity and amount (e.g. Ugali Dagaa x3).
      */
-    private function mapShiftSaleItems($shiftSales, string $paymentFallback = 'other'): array
+    private function mapShiftSaleItems($shiftSales, string $paymentFallback = 'other', bool $aggregateFood = false): array
     {
-        return $shiftSales->sortBy(fn ($s) => $s->completed_at ?? $s->requested_at)->values()->map(function ($sale) use ($paymentFallback) {
+        $foodCategories = [
+            'food', 'restaurant', 'traditional', 'bites', 'snacks', 'chai',
+            'fruit_salad', 'breakfast', 'lunch', 'dinner',
+        ];
+
+        $detailRows = [];
+        $foodGroups = [];
+
+        foreach ($shiftSales->sortBy(fn ($s) => $s->completed_at ?? $s->requested_at)->values() as $sale) {
             $fromDebt = $sale->wasPaidFromPriorDebt();
             $paymentLabel = $sale->payment_status === 'pending'
                 ? 'Unpaid'
@@ -2609,12 +2619,13 @@ class BarKeeperController extends Controller
             }
 
             $originalOrderAt = data_get($sale->service_specific_data, 'original_order_at');
+            $itemName = (string) (data_get($sale->service_specific_data, 'item_name')
+                ?? $sale->service->name
+                ?? 'Item');
 
-            return [
+            $row = [
                 'time' => optional($sale->completed_at ?? $sale->requested_at)->format('H:i'),
-                'item' => data_get($sale->service_specific_data, 'item_name')
-                    ?? $sale->service->name
-                    ?? 'Item',
+                'item' => $itemName,
                 'guest' => $this->guestLabelForSale($sale),
                 'qty' => (float) $sale->quantity,
                 'payment' => $paymentLabel,
@@ -2622,7 +2633,49 @@ class BarKeeperController extends Controller
                 'from_prior_debt' => $fromDebt,
                 'original_order_at' => $originalOrderAt,
             ];
-        })->all();
+
+            $category = strtolower((string) (
+                data_get($sale->service_specific_data, 'category')
+                ?? $sale->service->category
+                ?? ''
+            ));
+            $isFood = in_array((int) $sale->service_id, [4, 48], true)
+                || filled(data_get($sale->service_specific_data, 'recipe_id'))
+                || in_array($category, $foodCategories, true);
+
+            if ($aggregateFood && $isFood) {
+                $key = mb_strtolower(trim($itemName));
+                if (!isset($foodGroups[$key])) {
+                    $row['guest'] = '—';
+                    $foodGroups[$key] = $row;
+                    continue;
+                }
+
+                $foodGroups[$key]['qty'] += $row['qty'];
+                $foodGroups[$key]['amount'] += $row['amount'];
+                if ($foodGroups[$key]['payment'] !== $row['payment']) {
+                    $foodGroups[$key]['payment'] = 'Mixed';
+                }
+                if ($row['from_prior_debt']) {
+                    $foodGroups[$key]['from_prior_debt'] = true;
+                }
+                continue;
+            }
+
+            $detailRows[] = $row;
+        }
+
+        if (!$aggregateFood || empty($foodGroups)) {
+            return $detailRows;
+        }
+
+        // Food totals first (A–Z), then individual drink/other lines in sale order.
+        $aggregatedFood = collect($foodGroups)
+            ->sortBy(fn ($row) => mb_strtolower($row['item']))
+            ->values()
+            ->all();
+
+        return array_merge($aggregatedFood, $detailRows);
     }
 
     private function sealSalesToShift(int $staffId, ShiftClosure $shift): void
@@ -2799,7 +2852,7 @@ class BarKeeperController extends Controller
                 'count' => $shiftSales->count(),
                 'amount_submitted' => $amountSubmitted,
                 'difference' => $difference,
-                'items' => $this->mapShiftSaleItems($shiftSales),
+                'items' => $this->mapShiftSaleItems($shiftSales, 'other', true),
                 'debt_collections_total' => $debtCollectionsTotal,
                 'debt_collections_count' => $debtCollectionsCount,
                 'unpaid_guests' => $unpaidGuests,
@@ -2876,7 +2929,7 @@ class BarKeeperController extends Controller
             'count' => $shiftSales->count(),
             'amount_submitted' => (float) $shift->amount_submitted_tzs,
             'difference' => (float) $shift->difference_tzs,
-            'items' => $this->mapShiftSaleItems($shiftSales),
+            'items' => $this->mapShiftSaleItems($shiftSales, 'other', true),
             'debt_collections_total' => (float) $debtCollections->sum('total_price_tsh'),
             'debt_collections_count' => $debtCollections->count(),
             'unpaid_guests' => $unpaidGuests,

@@ -2418,7 +2418,6 @@
         ? items.map((item, i) => `
     <tr${item.from_prior_debt ? ' style="background:#fff8e6;"' : ''}>
       <td class="center">${i + 1}</td>
-      <td>${item.time || '—'}</td>
       <td>${item.item || 'Item'}${item.from_prior_debt ? '<div style="font-size:10px;color:#856404;font-weight:700;">PAID FROM PRIOR DEBT</div>' : ''}</td>
       <td>${item.guest || '—'}</td>
       <td class="center">${qty(item.qty)}</td>
@@ -2426,10 +2425,10 @@
       <td class="num">${money(item.amount)}</td>
     </tr>`).join('') + `
     <tr>
-      <td colspan="6" style="text-align:right;font-weight:700;">Total</td>
+      <td colspan="5" style="text-align:right;font-weight:700;">Total</td>
       <td class="num" style="font-weight:700;">${money(report.total_sales)}</td>
     </tr>`
-        : `<tr><td colspan="7" style="text-align:center;font-style:italic;color:#666;">No paid items were recorded for this shift.</td></tr>`;
+        : `<tr><td colspan="6" style="text-align:center;font-style:italic;color:#666;">No paid items were recorded for this shift.</td></tr>`;
 
       const unpaidRows = unpaidGuests.length
         ? unpaidGuests.map((guest, i) => {
@@ -2495,7 +2494,7 @@
   <table class="items">
     <thead>
       <tr>
-        <th>#</th><th>Time</th><th>Item</th><th>Guest</th><th>Qty</th><th>Payment</th><th>Amount (TZS)</th>
+        <th>#</th><th>Item</th><th>Guest</th><th>Qty</th><th>Payment</th><th>Amount (TZS)</th>
       </tr>
     </thead>
     <tbody>${itemRows}</tbody>

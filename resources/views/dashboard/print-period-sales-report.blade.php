@@ -257,7 +257,6 @@
             <thead>
                 <tr>
                     <th style="width:5%;">#</th>
-                    <th style="width:9%;">Time</th>
                     <th>Item</th>
                     <th>Guest</th>
                     <th class="center" style="width:7%;">Qty</th>
@@ -270,7 +269,6 @@
                     @php $fromDebt = !empty($item['from_prior_debt']); @endphp
                     <tr @if($fromDebt) style="background:#fff8e6;" @endif>
                         <td class="center">{{ $i + 1 }}</td>
-                        <td>{{ $item['time'] ?? '—' }}</td>
                         <td>
                             {{ $item['item'] ?? 'Item' }}
                             @if($fromDebt)
@@ -284,7 +282,7 @@
                     </tr>
                 @endforeach
                 <tr class="total-row">
-                    <td colspan="6" class="right">TOTAL DIRECT SALES:</td>
+                    <td colspan="5" class="right">TOTAL DIRECT SALES:</td>
                     <td class="right" style="color:#940000;">{{ number_format($report['total_sales'] ?? 0) }} TZS</td>
                 </tr>
             </tbody>
